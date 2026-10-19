@@ -329,6 +329,12 @@
       "cacheVariables": { "PCB": "TX15" }
     },
     {
+      "name": "fk750m5",
+      "displayName": "FK750M5-XBH6 DIY Radio",
+      "inherits": "firmware",
+      "cacheVariables": { "PCB": "FK750M5" }
+    },
+    {
       "name": "tx16s",
       "displayName": "RadioMaster TX16S",
       "inherits": "firmware",

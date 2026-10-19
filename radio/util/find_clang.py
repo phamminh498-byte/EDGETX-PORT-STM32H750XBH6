@@ -90,6 +90,7 @@ def findLibClang():
         libSuffix = ".so"
     elif sys.platform == "win32" or sys.platform == "msys":
         knownPaths = os.environ.get("PATH").split(os.pathsep)
+        knownPaths.append("D:/toolchains/clang+llvm-23.1.3-x86_64-pc-windows-msvc/bin")
         libSuffix = ".dll"
     else:
         # Unsupported platform

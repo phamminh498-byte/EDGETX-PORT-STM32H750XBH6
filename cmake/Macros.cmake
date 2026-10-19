@@ -72,9 +72,15 @@ function(GenerateDatacopy source output)
   # Hack to get rid of warnings in StdPeriph lib
 
   set(GEN_DATACOPY_ARGS
-    # source file MUST be the first argument
     ${CMAKE_CURRENT_SOURCE_DIR}/${source}
     -DBACKUP ${GEN_DATACOPY_ARGS} ${SYSROOT_ARG})
+
+  if(WIN32)
+    set(ARM_SYS_INC "C:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/12.2 mpacbti-rel1/arm-none-eabi/include")
+    if(EXISTS "${ARM_SYS_INC}")
+      list(APPEND GEN_DATACOPY_ARGS "-I${ARM_SYS_INC}")
+    endif()
+  endif()
 
   set(GEN_DATACOPY_CMD
     ${PYTHON_EXECUTABLE} ${GEN_DATACOPY} ${GEN_DATACOPY_ARGS})

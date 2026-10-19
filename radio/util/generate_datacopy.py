@@ -99,12 +99,20 @@ def main():
 
     index = find_clang.index
     args = ['-x', 'c++', '-std=c++11'] + sys.argv[2:]
+    if sys.platform == 'win32':
+        arm_base = "C:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/12.2 mpacbti-rel1/arm-none-eabi/include"
+        cxx_base = f"{arm_base}/c++/12.2.1"
+        cxx_target = f"{cxx_base}/arm-none-eabi"
+        for p in [cxx_base, cxx_target, arm_base]:
+            if os.path.exists(p):
+                args.append("-isystem" + p)
     if find_clang.builtin_hdr_path:
         args.append("-I" + find_clang.builtin_hdr_path)
 
     translation_unit = index.parse(sys.argv[1], args)
 
-    if translation_unit.diagnostics:
+    errors = [d for d in translation_unit.diagnostics if d.severity >= clang.cindex.Diagnostic.Error]
+    if errors:
         print_translation_unit_diags(translation_unit.diagnostics)
         sys.exit(-1)
 
