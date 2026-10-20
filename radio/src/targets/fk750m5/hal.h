@@ -198,9 +198,9 @@ SAI1_Block_A: PDM_CLOCK (1 MHz bit-clock output on SAI1_CK1 / PE5, !FLYSKY_GIMBA
 
 
 // I2C Bus
-#define I2C_B1                          I2C4
-#define I2C_B1_SDA_GPIO                 GPIO_PIN(GPIOD, 13) // PD.13
-#define I2C_B1_SCL_GPIO                 GPIO_PIN(GPIOD, 12) // PD.12
+#define I2C_B1                          I2C3
+#define I2C_B1_SDA_GPIO                 GPIO_PIN(GPIOG, 7)  // PG.07 (TOUCH_SDA on LCD2 socket)
+#define I2C_B1_SCL_GPIO                 GPIO_PIN(GPIOG, 3)  // PG.03 (TOUCH_SCLK on LCD2 socket)
 #define I2C_B1_GPIO_AF                  LL_GPIO_AF_4
 #define I2C_B1_CLK_RATE                 400000
 
