@@ -157,7 +157,7 @@ LEGACY_NAMES = [
         }
     },
     {
-        "targets": {"t15", "t15h7", "t15pro", "tx15", "fk750m5"},
+        "targets": {"t15", "t15h7", "t15pro", "tx15", "fk750m5", "fk743m2"},
         "inputs": {
             "LH": {
                 "yaml": "Rud",
