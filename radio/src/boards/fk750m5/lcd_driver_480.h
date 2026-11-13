@@ -21,14 +21,14 @@
 
 #pragma once
 
-/* Timing for standard 4.3" 480x272 TFT (e.g. AT043TN24 / RK043FN02H) */
-#define HSW  ( 41 )
-#define HBP  ( 13 )
-#define HFP  ( 32 )
+/* Timing for FanKe ST7282 4.3" 480x272 TFT */
+#define HSW  ( 1 )
+#define HBP  ( 43 )
+#define HFP  ( 8 )
 
-#define VSH  ( 10 )
-#define VBP  ( 2 )
-#define VFP  ( 2 )
+#define VSH  ( 1 )
+#define VBP  ( 12 )
+#define VFP  ( 8 )
 
 #define LCD_DELAY()         LCD_Delay()
 

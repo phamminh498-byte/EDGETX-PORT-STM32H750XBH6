@@ -87,7 +87,12 @@ gpio_t _lcd_af_gpios[] = {
 static void LCD_AF_GPIOConfig(void)
 {
   for (unsigned i = 0; i < sizeof(_lcd_af_gpios) / sizeof(_lcd_af_gpios[0]); i++) {
-    gpio_init_af(_lcd_af_gpios[i], GPIO_AF14, GPIO_SPEED_FREQ_HIGH);
+    gpio_t p = _lcd_af_gpios[i];
+    if (p == GPIO_PIN(GPIOG, 10) || p == GPIO_PIN(GPIOH, 4)) {
+      gpio_init_af(p, GPIO_AF9, GPIO_SPEED_FREQ_VERY_HIGH);
+    } else {
+      gpio_init_af(p, GPIO_AF14, GPIO_SPEED_FREQ_VERY_HIGH);
+    }
   }
 }
 
@@ -398,8 +403,8 @@ void LCD_Init_LTDC() {
   hltdc.Init.VSPolarity = LTDC_VSPOLARITY_AL;
   /* Initialize the data enable polarity as active low */
   hltdc.Init.DEPolarity = LTDC_DEPOLARITY_AL;
-  /* Initialize the pixel clock polarity as input pixel clock */
-  hltdc.Init.PCPolarity = LTDC_PCPOLARITY_IIPC;
+  /* Initialize the pixel clock polarity as input pixel clock (FanKe ST7282 default) */
+  hltdc.Init.PCPolarity = LTDC_PCPOLARITY_IPC;
 
   /* Configure R,G,B component values for LCD background color */
   hltdc.Init.Backcolor.Red = 0;
@@ -482,25 +487,13 @@ const char* boardLcdType = "";
 extern "C"
 void lcdInit(void)
 {
-#if defined(LCD_SPI_CONFLICTS_WITH_QSPI)
-  stm32_qspi_nor_deinit();
-#endif
-
-  /* Configure the LCD SPI+RESET pins */
-  lcdSpiConfig();
-
-  /* Reset the LCD --------------------------------------------------------*/
-  lcdReset();
-
-  /* Configure the LCD Control pins */
+  /* Configure the LCD Control pins (LTDC RGB) */
   LCD_AF_GPIOConfig();
 
-  /* Send LCD initialization commands */
   TRACE("LCD INIT (default): ST7365");
-  boardLcdType = "ST7365 (Default)";
+  boardLcdType = "FanKe RGB 480x272";
 
   __HAL_RCC_LTDC_CLK_ENABLE();
-  LCD_ST7365_Init();
 
   LCD_Init_LTDC();
   LCD_LayerInit();
@@ -509,11 +502,6 @@ void lcdInit(void)
   __HAL_LTDC_ENABLE(&hltdc);
 
   lcdSetFlushCb(startLcdRefresh);
-
-#if defined(LCD_SPI_CONFLICTS_WITH_QSPI)
-  stm32_qspi_nor_init();
-  stm32_qspi_nor_memory_mapped();
-#endif
 }
 
 extern "C" void LTDC_IRQHandler(void)
