@@ -60,6 +60,7 @@ uint8_t requiredStatusLedBright = STATUS_LED_BRIGHT_MAX;
 #endif
 
 static bool _usbDisabled = false;
+static volatile bool _usbExitRequested = false;
 
 #if defined(COLORLCD)
 static Menu* _usbMenu = nullptr;
@@ -157,7 +158,18 @@ class UsbSDConnected : public Window
 
     auto icon = new StaticIcon(this, 0, 0, ICON_USB_PLUGGED, COLOR_THEME_PRIMARY2_INDEX);
     lv_obj_center(icon->getLvObj());
+
+    new StaticText(this, {0, LCD_H - 36, LCD_W, 24},
+                   "Tap screen or press EXIT to exit USB",
+                   COLOR_THEME_PRIMARY2_INDEX, CENTERED);
+
+    lv_obj_add_flag(lvobj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(
+        lvobj, [](lv_event_t*) { _usbExitRequested = true; },
+        LV_EVENT_CLICKED, nullptr);
   }
+
+  void onCancel() override { _usbExitRequested = true; }
 };
 
 static UsbSDConnected* usbConnectedWindow = nullptr;
@@ -211,12 +223,17 @@ void handleUsbConnection()
       }
 #endif
 
+      _usbExitRequested = false;
       usbStart();
       TRACE("USB started");
     }
   }
 
-  if (usbStarted() && !usbPlugged()) {
+  if (usbStarted() && (!usbPlugged() || _usbExitRequested)) {
+    if (_usbExitRequested) {
+      _usbExitRequested = false;
+      _usbDisabled = true;
+    }
     usbStop();
     TRACE("USB stopped");
     if (getSelectedUsbMode() == USB_MASS_STORAGE_MODE) {

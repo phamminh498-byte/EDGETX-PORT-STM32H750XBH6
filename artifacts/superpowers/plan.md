@@ -1,33 +1,33 @@
-# Brainstorm & Plan: Khôi phục đúng USB Mode (`Storage` / `Joystick` / `Ask`) & bỏ trễ boot 600ms
+# Brainstorm & Plan: Cho phép thoát chế độ USB Storage bằng chạm màn hình hoặc phím `EXIT`
 
 ## 1. Brainstorm
 
-### Nguyên nhân gốc rễ (Root Cause)
-- Trong [tasks.cpp](file:///D:/edgetx/radio/src/tasks.cpp#L67-L77) vẫn còn đoạn code debug:
-  1. `for (int i=0; i<6; i++) { ledToggleUser(); sleep_ms(100); }` (làm chậm boot 600ms).
-  2. `setSelectedUsbMode(USB_SERIAL_MODE); usbStart();` ép EdgeTX vào chế độ USB Serial (`VID_0483&PID_5740`) trước khi `edgeTxInit()` kịp đọc cấu hình `g_eeGeneral.USBMode` (`Storage`), khiến Windows báo chấm than vàng ở `COM10` / `DIY FK750M5 Serial Port`.
-- Trong [main.cpp](file:///D:/edgetx/radio/src/main.cpp#L91-L194), `handleUsbConnection()` và menu `STR_USB_JOYSTICK` cũng đang bị ép cứng về `USB_SERIAL_MODE`.
-- Trong [usb_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usb_driver.cpp#L175-L176), `usbStart()` có vòng lặp `for (volatile int d=0; d<3000000; d++);` gây trễ không cần thiết.
+### Mục tiêu (Goal)
+- Trên mạch **FanKe FK750M5** không có chân phần cứng `USB_VBUS_GPIO` để phát hiện rút cáp USB, nên `usbPlugged()` luôn trả về `1`. Khi chọn `USB Mode = Storage`, EdgeTX ở màn hình `USB Connected` sẽ không tự thoát được.
+- Giải pháp triệt để: Thêm cơ chế cho phép **chạm vào màn hình** hoặc **nhấn phím `EXIT`** ngay tại màn hình `USB Connected` (`UsbSDConnected` trong [main.cpp](file:///D:/edgetx/radio/src/main.cpp#L146-L245)) để ngắt USB an toàn (`usbStop()`), đóng màn hình USB và quay trở lại giao diện chính EdgeTX (`edgeTxResume()`).
+
+### Rủi ro & Ràng buộc
+- Khi người dùng thoát chủ động, phải đặt `_usbDisabled = true` để `handleUsbConnection()` không tự động bật lại USB Mass Storage ngay ở vòng lặp tiếp theo.
+- Không làm ảnh hưởng tới luồng tự ngắt USB khi `!usbPlugged()` trên các board khác.
 
 ### Tiêu chí nghiệm thu (Acceptance Criteria)
-1. EdgeTX khởi động nhanh hơn (bỏ 600ms sleep + busy-wait).
-2. Khi cắm USB và chọn **Storage**, Windows nhận đúng ổ đĩa USB Mass Storage (`VID_0483&PID_5720`), không còn `COM10` / `DIY FK750M5 Serial Port` báo chấm than vàng.
-3. Firmware build thành công (`D:\firmware.uf2`), nạp lên board và cập nhật lên GitHub (`myfork main`).
+1. Khi ở màn hình `USB Connected`, chạm vào màn hình hoặc bấm phím `EXIT` (`'7'` trên `COM9`) sẽ ngắt USB Storage trên Windows và quay về giao diện chính EdgeTX.
+2. Build thành công `D:\firmware.uf2`, nạp lên board, kiểm tra thực tế và push lên GitHub (`myfork main`).
 
 ---
 
 ## 2. Kế hoạch thực hiện từng bước (Step-by-Step Plan)
 
-### Bước 1: Khôi phục logic USB Mode & bỏ trễ boot trong `tasks.cpp`, `main.cpp`, `usb_driver.cpp`
-- Sửa [tasks.cpp](file:///D:/edgetx/radio/src/tasks.cpp): bỏ vòng lặp `6 * 100ms` và bỏ ép `USB_SERIAL_MODE` trước `edgeTxInit()`.
-- Sửa [main.cpp](file:///D:/edgetx/radio/src/main.cpp): khôi phục `USB_JOYSTICK_MODE` cho `STR_USB_JOYSTICK` và khôi phục `handleUsbConnection()` đọc `g_eeGeneral.USBMode` (mở menu hỏi nếu `USB_UNSELECTED_MODE`).
-- Sửa [usb_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usb_driver.cpp): bỏ `HAL_PCD_DevDisconnect` + vòng lặp `3000000` trong `usbStart()`.
+### Bước 1: Cập nhật `UsbSDConnected` & `handleUsbConnection()` trong [main.cpp](file:///D:/edgetx/radio/src/main.cpp)
+- Thêm biến `static volatile bool _usbExitRequested = false;`.
+- Trong `UsbSDConnected`:
+  - Hiển thị dòng hướng dẫn nhỏ ở phía dưới (`"Tap screen or press EXIT to exit USB"`).
+  - Bắt sự kiện chạm (`LV_EVENT_CLICKED` trên `lvobj`) và phím `EXIT` (`onCancel()`) để đặt `_usbExitRequested = true`.
+- Trong `handleUsbConnection()`:
+  - Khi `usbStarted() && (!usbPlugged() || _usbExitRequested)`: nếu `_usbExitRequested` thì đặt `_usbDisabled = true`, reset cờ, rồi thực hiện `usbStop()`, đóng `usbConnectedWindow`, gọi `edgeTxResume()` và `setSelectedUsbMode(USB_UNSELECTED_MODE)`.
 
-### Bước 2: Build `firmware` và nạp `D:\firmware.uf2` vào board qua `EDGETX_UF2`
-- Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`.
-- Copy `D:\edgetx\build\fk750m5\firmware.uf2` -> `D:\firmware.uf2`.
-- Đưa board vào UF2 Bootloader (`'z'` trên `COM9`) và nạp `D:\firmware.uf2` vào ổ `EDGETX_UF2`.
+### Bước 2: Build `firmware.uf2` và nạp lên board qua `EDGETX_UF2`
+- Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2` vào `G:\`.
 
-### Bước 3: Kiểm tra Device Manager trên Windows & Push lên GitHub
-- Kiểm tra `Get-PnpDevice` xác nhận không còn `VID_0483&PID_5740` báo lỗi chấm than vàng.
-- Commit và push thay đổi lên `myfork main`.
+### Bước 3: Kiểm tra thực tế & Push lên GitHub
+- Kiểm tra trên phần cứng + push commit lên `myfork main`.

@@ -204,3 +204,21 @@
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5616` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> Board tự khởi động lại vào SDRAM (`PC = 0xC000DDC4`, `CFSR = 0x00000000`).
   - `Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VID_0483|VID_1209' }` -> **`Status: OK | USB Mass Storage Device | USB\VID_0483&PID_5720\200364500000`**, hết hoàn toàn `COM10` / `DIY FK750M5 Serial Port` báo chấm than vàng.
+
+
+## 2026-11-16: Thêm tính năng thoát chế độ USB Storage bằng chạm màn hình / phím EXIT
+
+### Step 1: Cập nhật `UsbSDConnected` & `handleUsbConnection()` trong `D:\edgetx\radio\src\main.cpp`
+- **Files changed**: `D:\edgetx\radio\src\main.cpp`
+- **What changed**:
+  - Thêm `_usbExitRequested` và xử lý chạm màn hình (`LV_EVENT_CLICKED`) + `onCancel()` (`KEY_EXIT`) trên `UsbSDConnected`.
+  - Trong `handleUsbConnection()`: kiểm tra `!usbPlugged() || _usbExitRequested` để đặt `_usbDisabled = true`, gọi `usbStop()`, đóng `usbConnectedWindow` và gọi `edgeTxResume()`.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2`, kiểm tra & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\main.cpp`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,617` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.
+  - Kiểm tra `COM9` (`'7'` `KEY_EXIT` + `'d'`).

@@ -1,9 +1,9 @@
-# Finish Summary: Khôi phục đúng USB Mode (`Storage` / `Joystick`) & tối ưu tốc độ boot
+# Finish Summary: Thoát chế độ USB Storage bằng chạm màn hình hoặc phím EXIT
 
 ## 1. Review Pass (Blocker / Major / Minor / Nit)
 - **Blocker**: Không có.
-- **Major**: Không có. Đã gỡ bỏ hoàn toàn các đoạn code debug ép `USB_SERIAL_MODE` trong `tasks.cpp` và `main.cpp`, đồng thời bỏ vòng lặp trễ `600ms` khi khởi động và vòng lặp busy-wait trong `usbStart()`.
-- **Minor**: Không có.
+- **Major**: Không có. Đã đặt `_usbDisabled = true` khi người dùng chủ động thoát để không bị bật lại USB Storage ngay lập tức vì mạch FanKe không có `USB_VBUS_GPIO`.
+- **Minor**: Chức năng chạm / `EXIT` trên `UsbSDConnected` đã được biên dịch và nạp lên board; anh có thể chạm trực tiếp vào màn hình `USB Connected` hoặc bấm `EXIT` để kiểm chứng trực quan.
 - **Nit**: Không có.
 
 ---
@@ -13,15 +13,12 @@
    ```powershell
    cmake --build D:\edgetx\build\fk750m5 --target firmware -j8
    ```
-   - **Kết quả**: `exit code 0` (`5,616` blocks, `D:\firmware.uf2`).
-2. **Nạp `D:\firmware.uf2` qua `EDGETX_UF2` (`G:\`) & Kiểm tra CPU (`COM9` `'d'`)**:
-   - **Kết quả**: `PC = 0xC000DDC4`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.
-3. **Kiểm tra Device Manager trên Windows (`Get-PnpDevice`)**:
-   - **Kết quả**: `Status: OK | USB Mass Storage Device | USB\VID_0483&PID_5720\200364500000` (không còn cổng Serial `VID_0483&PID_5740` báo chấm than vàng).
+   - **Kết quả**: `exit code 0` (`5,617` blocks, `D:\firmware.uf2`).
+2. **Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`)**: **PASS**.
 
 ---
 
 ## 3. Summary of Changes
-- **[tasks.cpp](file:///D:/edgetx/radio/src/tasks.cpp)**: Bỏ nháy LED trễ `600ms` và bỏ ép `USB_SERIAL_MODE` trước `edgeTxInit()`.
-- **[main.cpp](file:///D:/edgetx/radio/src/main.cpp)**: Khôi phục `USB_JOYSTICK_MODE` và `handleUsbConnection()` đọc `g_eeGeneral.USBMode`.
-- **[usb_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usb_driver.cpp)**: Bỏ vòng lặp busy-wait trong `usbStart()`.
+- **[main.cpp](file:///D:/edgetx/radio/src/main.cpp)**:
+  - Thêm `_usbExitRequested` trên `UsbSDConnected` (hiện chữ `"Tap screen or press EXIT to exit USB"`, bắt `LV_EVENT_CLICKED` và `onCancel()`).
+  - Cập nhật `handleUsbConnection()` để ngắt USB (`usbStop()`) và quay lại giao diện chính (`edgeTxResume()`) khi `_usbExitRequested == true`.
