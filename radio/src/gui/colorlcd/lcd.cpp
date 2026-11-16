@@ -149,6 +149,9 @@ static void clear_frame_buffers()
 {
   memset(LCD_FIRST_FRAME_BUFFER, 0, sizeof(LCD_FIRST_FRAME_BUFFER));
   memset(LCD_SECOND_FRAME_BUFFER, 0, sizeof(LCD_SECOND_FRAME_BUFFER));
+#if __CORTEX_M >= 0x07
+  SCB_CleanDCache();
+#endif
 }
 
 static void init_lvgl_disp_drv()

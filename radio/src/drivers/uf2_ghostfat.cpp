@@ -451,8 +451,9 @@ int uf2_fat_write_block(uint32_t block_no, uint8_t *data)
         // block doesn't seem valid; we still want to count these blocks
         // to reset properly
     } else {
-        uint32_t wr_block = bl->blockNo;
-        if (REBOOT_BLOCK && (wr_block >= BOOTLOADER_SIZE / 256)) wr_block--;
+        uint32_t wr_block = (bl->targetAddr >= APP_START_ADDRESS)
+                                ? (bl->targetAddr - APP_START_ADDRESS) / 256
+                                : (bl->targetAddr - BOOTLOADER_ADDRESS) / 256;
 
         uint32_t erase_sector = wr_block / (UF2_ERASE_BLOCK_SIZE / 256);
         uint32_t mask = 1 << (erase_sector & 0x1F);
@@ -464,20 +465,22 @@ int uf2_fat_write_block(uint32_t block_no, uint8_t *data)
 
             auto drv = flashFindDriver(addr);
             if (drv) {
-                if (drv->erase_sector(addr) < 0) return -1;
-
-                // mark additional erased sectors
                 uint32_t sector = drv->get_sector(addr);
                 uint32_t sect_len = drv->get_sector_size(sector);
-                uint32_t media_len = flashGetSize(addr);
+                uint32_t aligned_addr = addr & ~(sect_len - 1);
+                if (drv->erase_sector(aligned_addr) < 0) return -1;
+
+                // mark additional erased sectors from the start of the hardware sector
+                uint32_t media_len = flashGetSize(aligned_addr);
                 if (media_len < sect_len) sect_len = media_len;
                 uint32_t erased_sectors = sect_len / UF2_ERASE_BLOCK_SIZE;
+                uint32_t base_erase_sector = erase_sector & ~(erased_sectors - 1);
 
                 while (erased_sectors-- != 0) {
-                    pos = erase_sector >> 5;
-                    mask = 1 << (erase_sector & 0x1F);
+                    pos = base_erase_sector >> 5;
+                    mask = 1 << (base_erase_sector & 0x1F);
                     _erased_mask[pos] |= mask;
-                    erase_sector++;
+                    base_erase_sector++;
                 }
             }
         }

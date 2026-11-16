@@ -32,6 +32,9 @@
 
 #include "tasks.h"
 #include "tasks/mixer_task.h"
+#include "board.h"
+#include "hal/usb_driver.h"
+#include "cli.h"
 
 #if defined(SIMU)
 #include "targets/simu/simulib.h"
@@ -61,6 +64,18 @@ __attribute__((weak)) void customShutdownActions() {}
 
 static void menusTask()
 {
+  // Test: Bao hieu da vao menusTask bang 3 nhap nhay nhanh
+  for (int i=0; i<6; i++) { ledToggleUser(); sleep_ms(100); }
+  
+  // Start USB CDC IMMEDIATELY before edgeTxInit so Windows enumerates COM port right away!
+#if defined(USB_SERIAL)
+  setSelectedUsbMode(USB_SERIAL_MODE);
+  usbStart();
+#if defined(CLI)
+  cliSetSerialDriver(nullptr, UsbSerialPort.uart);
+#endif
+#endif
+
   edgeTxInit();
 
   mixerTaskInit();
@@ -96,6 +111,8 @@ static void menusTask()
     perMain();
 #endif
     DEBUG_TIMER_STOP(debugTimerPerMain);
+    // Blink LED continuously every 100ms in menusTask main loop
+    ledToggleUser();
 
     sleep_until(&next_tick, MENU_TASK_PERIOD);
     resetForcePowerOffRequest();

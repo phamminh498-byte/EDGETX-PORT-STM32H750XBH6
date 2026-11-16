@@ -9,7 +9,7 @@ NORFLASH_SIZE = 8M;
 HEAP_ADDRESS = EXTRAM_START + EXTRAM_SIZE;
 
 /* Highest address of the user mode stack */
-STACK_ADDRESS = ORIGIN(DTCMRAM) + LENGTH(DTCMRAM);    /* end of RAM */
+STACK_ADDRESS = ORIGIN(DTCMRAM) + LENGTH(DTCMRAM) - 16;    /* end of RAM */
 
 /* Maximum bootloader code size */
 BOOTLOADER_SIZE = 0x10000;

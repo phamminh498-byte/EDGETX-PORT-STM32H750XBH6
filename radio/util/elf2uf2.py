@@ -107,7 +107,8 @@ class UF2Writer:
 
 
 class ELFReader:
-    def __init__(self, fstream):
+    def __init__(self, fstream, *, skip_bootloader=True):
+        self.skip_bootloader = skip_bootloader
         self.elf = ELFFile(fstream)
         self.segments = self._get_merged_elf_segments()
 
@@ -119,6 +120,8 @@ class ELFReader:
                 addr = segment["p_paddr"]
                 filesz = segment["p_filesz"]
                 if type == "PT_LOAD" and filesz > 0:
+                    if getattr(self, "skip_bootloader", False) and addr < 0x09000000:
+                        continue
                     yield (i, addr, filesz)
 
         def is_mergeable(last_addr, addr):

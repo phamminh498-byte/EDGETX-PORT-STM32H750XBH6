@@ -55,6 +55,12 @@ typedef void (*fctptr_t)(void);
 static __attribute__((noreturn)) void jumpTo(uint32_t addr)
 {
   __disable_irq();
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+  SCB_CleanInvalidateDCache();
+#endif
+#if defined(__ICACHE_PRESENT) && (__ICACHE_PRESENT == 1U)
+  SCB_InvalidateICache();
+#endif
   __set_MSP(*(uint32_t*)addr);
   fctptr_t reset_handler = (fctptr_t)*(uint32_t*)(addr + 4);
   reset_handler();

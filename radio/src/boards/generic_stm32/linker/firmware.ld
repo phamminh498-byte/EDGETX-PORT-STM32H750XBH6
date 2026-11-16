@@ -27,14 +27,14 @@ SECTIONS
     _sisr_vector = .;
     KEEP(*(.isr_vector))
 
-    . = ALIGN(4);
+    . = ALIGN(8);
     _eisr_vector = .;
   } > REGION_ISR_VECT AT> REGION_TEXT_STORAGE
 
   _isr_load = LOADADDR(.isr_vector);
 
   /* Main code section */
-  .text (READONLY) :
+  .text (READONLY) : ALIGN(8)
   {
     FILL(0xFFFF)
     CREATE_OBJECT_SYMBOLS
@@ -44,7 +44,7 @@ SECTIONS
 
     INCLUDE common_text.ld
 
-    . = ALIGN(4);
+    . = ALIGN(8);
     _etext = .;
   } > REGION_TEXT AT> REGION_TEXT_STORAGE
 

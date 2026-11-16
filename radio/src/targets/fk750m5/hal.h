@@ -69,7 +69,7 @@ SAI1_Block_A: PDM_CLOCK (1 MHz bit-clock output on SAI1_CK1 / PE5, !FLYSKY_GIMBA
 
 // Expanders
 #define IO_INT_GPIO GPIO_PIN(GPIOD, 3)
-#define IO_RESET_GPIO GPIO_PIN(GPIOG, 10)
+#define IO_RESET_GPIO GPIO_UNDEF
 #if !defined(USE_EXTI3_IRQ)
 #define USE_EXTI3_IRQ
 #define EXTI3_IRQ_Priority  9
@@ -146,21 +146,21 @@ SAI1_Block_A: PDM_CLOCK (1 MHz bit-clock output on SAI1_CK1 / PE5, !FLYSKY_GIMBA
 #define SD_SDIO_CLK_DIV(fq)             (HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_SDMMC) / (2 * fq))
 #define SD_SDIO_TRANSFER_CLK_DIV        SD_SDIO_CLK_DIV(24000000)    // Hz
 
-#define SD2_PRESENT_GPIO                GPIO_PIN(GPIOH, 8) // PH.08
-#define SD2_SDIO                        SDMMC2
-#define SD2_SDIO_PIN_D0                 GPIO_PIN(GPIOB, 14)
-#define SD2_SDIO_AF_D0                  GPIO_AF9
-#define SD2_SDIO_PIN_D1                 GPIO_PIN(GPIOB, 15)
-#define SD2_SDIO_AF_D1                  GPIO_AF9
-#define SD2_SDIO_PIN_D2                 GPIO_PIN(GPIOG, 11)
-#define SD2_SDIO_AF_D2                  GPIO_AF10
-#define SD2_SDIO_PIN_D3                 GPIO_PIN(GPIOB, 4)
-#define SD2_SDIO_AF_D3                  GPIO_AF9
-#define SD2_SDIO_PIN_CLK                GPIO_PIN(GPIOD, 6)
-#define SD2_SDIO_AF_CLK                 GPIO_AF11
-#define SD2_SDIO_PIN_CMD                GPIO_PIN(GPIOD, 7)
-#define SD2_SDIO_AF_CMD                 GPIO_AF11
-#define SD2_SDIO_TRANSFER_CLK_DIV       SD_SDIO_CLK_DIV(24000000)    // Hz
+//#define SD2_PRESENT_GPIO                GPIO_PIN(GPIOH, 8) // PH.08
+//#define SD2_SDIO                        SDMMC2
+//#define SD2_SDIO_PIN_D0                 GPIO_PIN(GPIOB, 14)
+//#define SD2_SDIO_AF_D0                  GPIO_AF9
+//#define SD2_SDIO_PIN_D1                 GPIO_PIN(GPIOB, 15)
+//#define SD2_SDIO_AF_D1                  GPIO_AF9
+//#define SD2_SDIO_PIN_D2                 GPIO_PIN(GPIOG, 11)
+//#define SD2_SDIO_AF_D2                  GPIO_AF10
+//#define SD2_SDIO_PIN_D3                 GPIO_PIN(GPIOB, 4)
+//#define SD2_SDIO_AF_D3                  GPIO_AF9
+//#define SD2_SDIO_PIN_CLK                GPIO_PIN(GPIOD, 6)
+//#define SD2_SDIO_AF_CLK                 GPIO_AF11
+//#define SD2_SDIO_PIN_CMD                GPIO_PIN(GPIOD, 7)
+//#define SD2_SDIO_AF_CMD                 GPIO_AF11
+//#define SD2_SDIO_TRANSFER_CLK_DIV       SD_SDIO_CLK_DIV(24000000)    // Hz
 
 #define STORAGE_USE_SDIO
 
@@ -197,10 +197,10 @@ SAI1_Block_A: PDM_CLOCK (1 MHz bit-clock output on SAI1_CK1 / PE5, !FLYSKY_GIMBA
 #endif
 
 
-// I2C Bus
-#define I2C_B1                          I2C3
-#define I2C_B1_SDA_GPIO                 GPIO_PIN(GPIOG, 7)  // PG.07 (TOUCH_SDA on LCD2 socket)
-#define I2C_B1_SCL_GPIO                 GPIO_PIN(GPIOG, 3)  // PG.03 (TOUCH_SCLK on LCD2 socket)
+// I2C Bus (Hardware I2C4 on FanKe Header P2 pins 13 & 14: PD12=SCL, PD13=SDA)
+#define I2C_B1                          I2C4
+#define I2C_B1_SDA_GPIO                 GPIO_PIN(GPIOD, 13) // PD.13 (Header P2 pin 14: D13)
+#define I2C_B1_SCL_GPIO                 GPIO_PIN(GPIOD, 12) // PD.12 (Header P2 pin 13: D12)
 #define I2C_B1_GPIO_AF                  LL_GPIO_AF_4
 #define I2C_B1_CLK_RATE                 400000
 
@@ -283,7 +283,7 @@ SAI1_Block_A: PDM_CLOCK (1 MHz bit-clock output on SAI1_CK1 / PE5, !FLYSKY_GIMBA
 #define AUX2_SERIAL_DMA_RX                  DMA1
 #define AUX2_SERIAL_DMA_RX_STREAM           LL_DMA_STREAM_6
 #define AUX2_SERIAL_DMA_RX_CHANNEL          LL_DMAMUX1_REQ_USART3_RX
-#define AUX2_SERIAL_PWR_GPIO                GPIO_PIN(GPIOC, 13) // PC.13
+//#define AUX2_SERIAL_PWR_GPIO                GPIO_PIN(GPIOC, 13) // PC.13
 
 #if defined(BLUETOOTH)
 // Bluetooth

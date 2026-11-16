@@ -58,40 +58,37 @@ static timer_handle_t _poll_timer = TIMER_INITIALIZER;
 static void _init_io_expander(bsp_io_expander* io, uint32_t mask)
 {
   io->mask = mask;
-  io->state = 0;
+  io->state = 0xFFFF;
 }
 
 static void _expanders_reset()
 {
+  if (IO_RESET_GPIO == GPIO_UNDEF) return;
   gpio_clear(IO_RESET_GPIO);
   delay_us(1);  // Only 6ns needed according to TCA9539 datasheet
   gpio_set(IO_RESET_GPIO);
   delay_us(1);  // Chip time to reset is 400ns
 }
 
-static uint32_t _read_io_expander(bsp_io_expander* io)
+static bool _exp1_online = false;
+static bool _exp2_online = false;
+
+static uint32_t _read_io_expander(bsp_io_expander* io, bool* online, uint8_t addr)
 {
+  if (!*online) {
+    if (pca95xx_init(&io->exp, IO_EXPANDER_I2C_BUS, addr) == 0) {
+      *online = true;
+    } else {
+      io->state = 0xFFFF;
+      return io->state;
+    }
+  }
   uint16_t value = 0;
   if (pca95xx_read(&io->exp, io->mask, &value) == 0) {
     io->state = value;
   } else {
-    // Unable to read PCA, reset it
-    TRACE("ERROR: resetting PCA95XX");
-    _expanders_reset();
-    // Re read
-    if (pca95xx_read(&io->exp, io->mask, &value) == 0) {
-      io->state = value;
-    } else {
-      // PCA reset did not work, try resetting PCA I2C Bus
-      TRACE("ERROR: resetting PCA95XX I2C bus");
-      stm32_i2c_deinit(IO_EXPANDER_I2C_BUS);
-      bsp_io_init();
-      if (pca95xx_read(&io->exp, io->mask, &value) == 0) {
-        io->state = value;
-      } else {
-        TRACE("ERROR: Unrecoverable error on PCA95XX");
-      }
-    }
+    *online = false;
+    io->state = 0xFFFF;
   }
   return io->state;
 }
@@ -112,8 +109,8 @@ static void _poll_switches(void *param1, uint32_t trigger_source)
   // Suspend hardware reads when required
   if (suspendI2CTasks) return;
 
-  _read_io_expander(&_io_switches);
-  _read_io_expander(&_io_fs_switches);
+  _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR);
+  _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER1_I2C_ADDR);
 }
 
 static void _io_int_handler()
@@ -137,37 +134,29 @@ static void start_poll_timer()
 
 int bsp_io_init()
 {
+  _init_io_expander(&_io_fs_switches, IO_EXPANDER1_MASK);
+  _init_io_expander(&_io_switches, IO_EXPANDER2_MASK);
+
   int i2cError = i2c_init(IO_EXPANDER_I2C_BUS);
   if (i2cError < 0) {
     TRACE("I2C INIT ERROR: %d", i2cError);
-    return -1;
+    return 0;
   }
 
-  // setup expanders reset pin
-  gpio_init(IO_RESET_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
-  _expanders_reset();
-
-  // configure expander 1
-  _init_io_expander(&_io_fs_switches, IO_EXPANDER1_MASK);
-  if (pca95xx_init(&_io_fs_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER1_I2C_ADDR) < 0) {
-    TRACE("EXP1 INIT ERROR");
-    return -1;
+  if (IO_RESET_GPIO != GPIO_UNDEF) {
+    gpio_init(IO_RESET_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+    _expanders_reset();
   }
 
-  // configure expander 2
-  _init_io_expander(&_io_switches, IO_EXPANDER2_MASK);
-  if (pca95xx_init(&_io_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER2_I2C_ADDR) < 0) {
-    TRACE("EXP2 INIT ERROR");
-    return -1;
+  if (pca95xx_init(&_io_fs_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER1_I2C_ADDR) == 0) {
+    _exp1_online = true;
+    _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER1_I2C_ADDR);
   }
 
-#if !defined(BOOT)
-  // setup expanders pin change interrupt
-  gpio_init_int(IO_INT_GPIO, GPIO_IN, GPIO_FALLING, _io_int_handler);
-#endif
-
-  _read_io_expander(&_io_switches);
-  _read_io_expander(&_io_fs_switches);
+  if (pca95xx_init(&_io_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER2_I2C_ADDR) == 0) {
+    _exp2_online = true;
+    _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR);
+  }
 
 #if !defined(BOOT)
   start_poll_timer();

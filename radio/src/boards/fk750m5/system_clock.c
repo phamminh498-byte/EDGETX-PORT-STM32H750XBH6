@@ -80,18 +80,18 @@ BOOTSTRAP void SystemClock_Config(void)
   while (LL_RCC_PLL2_IsReady() != 1) {
   }
 
-  /* Config & activate PLL3 (for LTDC pixel clock / SDMMC) */
+  /* Config & activate PLL3 (for LTDC pixel clock / SDMMC) - FanKe 10.0MHz */
   LL_RCC_PLL3P_Enable();
   LL_RCC_PLL3Q_Enable();
   LL_RCC_PLL3R_Enable();
   LL_RCC_PLL3FRACN_Disable();
-  LL_RCC_PLL3_SetVCOInputRange(LL_RCC_PLLINPUTRANGE_4_8);
+  LL_RCC_PLL3_SetVCOInputRange(LL_RCC_PLLINPUTRANGE_1_2);
   LL_RCC_PLL3_SetVCOOutputRange(LL_RCC_PLLVCORANGE_WIDE);
-  LL_RCC_PLL3_SetM(5);
-  LL_RCC_PLL3_SetN(48);
+  LL_RCC_PLL3_SetM(25);
+  LL_RCC_PLL3_SetN(200);
   LL_RCC_PLL3_SetP(2);
-  LL_RCC_PLL3_SetQ(5);
-  LL_RCC_PLL3_SetR(26); /* ~9.23 MHz for 480x272 LTDC LCD pixel clock */
+  LL_RCC_PLL3_SetQ(2);
+  LL_RCC_PLL3_SetR(20); /* 10.0 MHz for 480x272 LTDC LCD pixel clock */
   LL_RCC_PLL3_Enable();
   while (LL_RCC_PLL3_IsReady() != 1) {
   }

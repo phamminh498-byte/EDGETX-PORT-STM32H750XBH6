@@ -401,6 +401,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG, 0x80);
     HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG, 0, 0x40);
     HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG, 1, 0x80);
+    HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG, 2, 0x40);
   }
 #endif
   return USBD_OK;

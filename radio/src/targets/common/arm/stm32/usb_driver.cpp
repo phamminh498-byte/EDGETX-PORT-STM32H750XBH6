@@ -103,6 +103,11 @@ int usbPlugged()
 
   return debouncedState;
 }
+#else
+int usbPlugged()
+{
+  return 1;
+}
 #endif
 
 extern PCD_HandleTypeDef hpcd_USB_OTG;
@@ -167,6 +172,8 @@ extern USBD_DFU_MediaTypeDef USBD_DFU_MEDIA_fops;
 
 void usbStart()
 {
+  HAL_PCD_DevDisconnect(&hpcd_USB_OTG);
+  for (volatile int d=0; d<3000000; d++);
   USBD_Init(&hUsbDevice, &FS_Desc, DEVICE_ID);
   switch (getSelectedUsbMode()) {
     case USB_MASS_STORAGE_MODE:

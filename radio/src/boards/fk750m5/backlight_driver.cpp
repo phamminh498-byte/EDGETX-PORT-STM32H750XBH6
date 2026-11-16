@@ -52,22 +52,26 @@ static const stm32_pulse_timer_t _bl_timer = {
 void backlightLowInit()
 {
   gpio_init(BACKLIGHT_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  // Keep backlight OFF during early boot to avoid a white screen before LTDC/LVGL is ready
   gpio_clear(BACKLIGHT_GPIO);
 }
 
 void backlightInit()
 {
-  stm32_pulse_init(&_bl_timer, 100000);
-  stm32_pulse_config_output(&_bl_timer, true, LL_TIM_OCMODE_PWM1, 0);
-  LL_TIM_SetAutoReload(_bl_timer.TIMx, 100);
-  LL_TIM_EnableCounter(_bl_timer.TIMx);
+  gpio_init(BACKLIGHT_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  gpio_set(BACKLIGHT_GPIO);
 }
 
-uint8_t lastDutyCycle = 0;
+uint8_t lastDutyCycle = 100;
 
 void backlightEnable(uint8_t dutyCycle)
 {
-  stm32_pulse_set_cmp_val(&_bl_timer, dutyCycle);
+  gpio_init(BACKLIGHT_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  if (dutyCycle > 0) {
+    gpio_set(BACKLIGHT_GPIO);
+  } else {
+    gpio_clear(BACKLIGHT_GPIO);
+  }
   lastDutyCycle = dutyCycle;
 }
 

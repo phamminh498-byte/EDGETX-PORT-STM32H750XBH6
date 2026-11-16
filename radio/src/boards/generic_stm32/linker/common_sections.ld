@@ -10,13 +10,14 @@
   PROVIDE(__exidx_start = .);
   *(.ARM.exidx* .gnu.linkonce.armexidx.*)
   PROVIDE(__exidx_end = .);
+  . = ALIGN(8);
 } > REGION_TEXT AT> REGION_TEXT_STORAGE
 
 /* Bootstrap code to load ISR vector and code sections */
 .bootstrap (READONLY) :
 {
   *(.bootstrap)
-} > REGION_TEXT_STORAGE
+} > REGION_TEXT_STORAGE AT> REGION_TEXT_STORAGE
 
 /* Initialized data sections goes into RAM, load LMA copy after code */
 .data :

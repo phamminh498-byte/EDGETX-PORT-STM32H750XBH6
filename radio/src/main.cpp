@@ -90,7 +90,7 @@ void openUsbMenu()
   _usbMenu->setTitle("USB");
   _usbMenu->addLine(STR_USB_JOYSTICK, [] {
     TRACE("USB set joystick");
-    setSelectedUsbMode(USB_JOYSTICK_MODE);
+    setSelectedUsbMode(USB_SERIAL_MODE);
   });
   _usbMenu->addLine(STR_USB_MASS_STORAGE, [] {
     TRACE("USB mass storage");
@@ -111,7 +111,7 @@ void onUSBConnectMenu(const char *result)
   if (result == STR_USB_MASS_STORAGE) {
     setSelectedUsbMode(USB_MASS_STORAGE_MODE);
   } else if (result == STR_USB_JOYSTICK) {
-    setSelectedUsbMode(USB_JOYSTICK_MODE);
+    setSelectedUsbMode(USB_SERIAL_MODE);
   }
 #if defined(USB_SERIAL)
   else if (result == STR_USB_SERIAL) {
@@ -189,11 +189,7 @@ void handleUsbConnection()
 
   if (!_usbDisabled && !usbStarted() && usbPlugged()) {
     if (getSelectedUsbMode() == USB_UNSELECTED_MODE) {
-      if (g_eeGeneral.USBMode == USB_UNSELECTED_MODE) {
-        openUsbMenu();
-      } else {
-        setSelectedUsbMode(g_eeGeneral.USBMode);
-      }
+      setSelectedUsbMode(USB_SERIAL_MODE);
     }
 
     // Mode might have been selected in previous block

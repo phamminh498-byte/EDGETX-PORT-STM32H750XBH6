@@ -120,6 +120,10 @@ bool pwrForcePressed()
 
 bool pwrPressed()
 {
+#if defined(RADIO_FK750M5) || defined(MANUFACTURER_DIY)
+  return false;
+#endif
+  if (usbPlugged()) { return false; }
 #if defined(RADIO_C14) && defined(DEBUG_SEGGER_RTT)
   // Required to allow powering with USB the MCU for RTT flashing
   // and not have the radio turn itself off on power on
@@ -147,7 +151,9 @@ bool pwrPressed()
 
 bool pwrOffPressed()
 {
-#if defined(PWR_BUTTON_PRESS)
+#if defined(RADIO_FK750M5) || defined(MANUFACTURER_DIY) || defined(BOOT)
+  return false;
+#elif defined(PWR_BUTTON_PRESS)
   return pwrPressed();
 #elif defined(PWR_SWITCH_GPIO)
   return !pwrPressed();

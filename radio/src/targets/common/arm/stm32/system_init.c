@@ -184,8 +184,12 @@ __attribute__((used)) void init_hooks()
 }
 
 #if defined(USE_CACHE)
-// SCB_CleanDCache() is "forced inline"
-void clean_dcache() { SCB_CleanDCache(); }
+// Clean D-Cache and invalidate I-Cache so newly copied code in SDRAM/ITCM is fetched cleanly
+void clean_dcache()
+{
+  SCB_CleanInvalidateDCache();
+  SCB_InvalidateICache();
+}
 
 #if defined(BOOT)
 BOOTSTRAP void CPU_CACHE_Enable()

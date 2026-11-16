@@ -33,7 +33,7 @@
 #include "stm32_qspi.h"
 
 static LTDC_HandleTypeDef hltdc;
-static void* initialFrameBuffer = nullptr;
+static void* initialFrameBuffer = (void*)0xC0000000;
 
 static void startLcdRefresh(lv_disp_drv_t *disp_drv, uint16_t *buffer,
                             const rect_t &copy_area)
@@ -480,6 +480,10 @@ extern "C"
 void lcdSetInitalFrameBuffer(void* fbAddress)
 {
   initialFrameBuffer = fbAddress;
+  if (hltdc.Instance != nullptr) {
+    LTDC_Layer1->CFBAR = (uint32_t)fbAddress;
+    LTDC->SRCR = LTDC_SRCR_VBR;
+  }
 }
 
 const char* boardLcdType = "";

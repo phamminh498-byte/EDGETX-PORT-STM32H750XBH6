@@ -38,7 +38,7 @@
 #define FIRMWARE_MAX_LEN                FLASHSIZE
 #define APP_START_ADDRESS               (uint32_t)(FIRMWARE_ADDRESS)
 
-#define BOOTLOADER_KEYS                 0x42
+//#define BOOTLOADER_KEYS                 0x42
 
 #define MB                              *1024*1024
 #define LUA_MEM_EXTRA_MAX               (2 MB)    // max allowed memory usage for Lua bitmaps (in bytes)
@@ -164,6 +164,7 @@ void ledRed();
 void ledBlue();
 void ledGreen();
 void ledBoot();
+void ledToggleUser();
 
 // LCD driver
 void lcdSetInitalFrameBuffer(void* fbAddress);

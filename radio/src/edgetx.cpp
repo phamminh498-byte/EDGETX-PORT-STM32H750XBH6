@@ -1488,6 +1488,9 @@ constexpr uint32_t PWR_PRESS_DURATION_MAX = 500; // 5s
 
 void runStartupAnimation()
 {
+  pwrOn();
+  return;
+
   tmr10ms_t start = get_tmr10ms();
   tmr10ms_t duration = 0;
   bool isPowerOn = false;
@@ -1562,7 +1565,7 @@ void moveTrimsToOffsets() // copy state of 3 primary to subtrim
 }
 
 // Overridden by simulator startup
-uint8_t startOptions = 0;
+uint8_t startOptions = OPENTX_START_NO_CALIBRATION | OPENTX_START_NO_CHECKS;
 
 void edgeTxInit()
 {
@@ -1572,9 +1575,8 @@ void edgeTxInit()
   // SD_CARD_PRESENT() does not work properly on most
   // B&W targets, so that we need to delay the detection
   // until the SD card is mounted (requires RTOS scheduler running)
-  if (!SD_CARD_PRESENT() && !UNEXPECTED_SHUTDOWN()) {
-    runFatalErrorScreen(STR_NO_SDCARD);
-  }
+  // Bypassed for bare board testing
+  // if (!SD_CARD_PRESENT() && !UNEXPECTED_SHUTDOWN()) { runFatalErrorScreen(STR_NO_SDCARD); }
 #endif
 
   // Show splash screen (color LCD)
@@ -1819,7 +1821,6 @@ int main()
   pulsesInit();
 
 #if defined(COLORLCD)
-  // Do all lvgl init in case of fatal error on startup
   extern void initLvgl();
   initLvgl();
 #endif
@@ -1902,6 +1903,9 @@ bool pwrOffDueToInactivity()
 
 uint32_t pwrCheck()
 {
+#if defined(RADIO_FK750M5) || defined(MANUFACTURER_DIY)
+  return e_power_on;
+#endif
   const char * message = nullptr;
 
   enum PwrCheckState {

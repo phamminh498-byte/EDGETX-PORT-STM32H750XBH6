@@ -424,8 +424,8 @@ uint32_t isFirmwareStart(const uint8_t * buffer)
   if ((block[1] & 0xF0000000) != 0x90000000) {
     return 0;
   }
-  // Second ISR pointer in FLASH (SDRAM)
-  if ((block[2] & 0xF0000000) != 0xC0000000) {
+  // Length or valid firmware header check
+  if (block[2] == 0 || block[2] == 0xFFFFFFFF) {
     return 0;
   }
 #elif defined(STM32H743xx)

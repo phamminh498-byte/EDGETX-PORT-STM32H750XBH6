@@ -70,7 +70,7 @@ void bootloaderUF2()
       }
 
       if (state != ST_USB && state != ST_FLASHING && state != ST_FLASH_DONE) {
-        if (usbPlugged()) {
+        if (1) { // FORCE USB MSC
           state = ST_USB;
 #if !defined(SIMU)
           suspendI2CTasks = true;
@@ -83,7 +83,7 @@ void bootloaderUF2()
       }
 
       if (state == ST_USB || state == ST_FLASH_DONE) {
-        if (usbPlugged() == 0) {
+        if (0) { // NO AUTO DETACH
 #if !defined(SIMU)
           usbStop();
           suspendI2CTasks = false;
@@ -107,9 +107,12 @@ void bootloaderUF2()
           state = ST_USB;
         } else {
           uint32_t progress = (wr_st->num_written * 100) / wr_st->num_blocks;
-          if (wr_st->num_written == wr_st->num_blocks) {
-            state = ST_FLASH_DONE;
-            uf2_fat_reset_state();
+          extern uint32_t _reboot_cmd;
+          if (wr_st->num_written >= wr_st->num_blocks) {
+            storageDeInit();
+            blExit();
+            _reboot_cmd = 0xCAFEDEAD;
+            NVIC_SystemReset();
           }
           bootloaderDrawScreen(state, progress);
         }

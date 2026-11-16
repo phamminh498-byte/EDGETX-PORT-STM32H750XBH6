@@ -35,7 +35,12 @@
 
 void keysInit() { _init_keys(); }
 
-uint32_t readKeys() { return _read_keys(); }
+volatile uint32_t g_virtual_keys = 0;
+
+uint32_t readKeys()
+{
+  return _read_keys() | g_virtual_keys;
+}
 
 /* The output bit-order has to be:
    0  LHL  TR3L (Left equals down)

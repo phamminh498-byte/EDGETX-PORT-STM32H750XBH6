@@ -109,25 +109,46 @@ void EXTERNAL_MODULE_OFF()
   gpio_clear(EXTMODULE_PWR_GPIO);
 }
 
+extern uint32_t _reboot_cmd;
+
+bool boardBLStartCondition()
+{
+  // Enter UF2 Bootloader if explicitly requested via RP2040 SWD ('z' sets _reboot_cmd = 0x55463200)
+  if (_reboot_cmd == 0x55463200UL) {
+    _reboot_cmd = 0;
+    return true;
+  }
+  if (_reboot_cmd == 0xCAFEDEADUL) {
+    _reboot_cmd = 0;
+    return false;
+  }
+  // Check if QSPI Flash (0x90000000) has a valid Firmware image; if not, stay in Bootloader
+  ExtFLASH_Init();
+  uint32_t msp = *(volatile uint32_t *)0x90000000UL;
+  uint32_t rst = *(volatile uint32_t *)0x90000004UL;
+  if ((msp & 0xFFFE0000UL) != 0x20000000UL || (rst & 0xFF000000UL) != 0x90000000UL) {
+    return true;
+  }
+  // Normal hardware Reset / Power-On jumps straight into EdgeTX Firmware!
+  return false;
+}
+
 void boardBLEarlyInit()
 {
-  // TAS2505 requires reset pin to be low on power on
+  gpio_init(GPIO_PIN(GPIOC, 13), GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  gpio_clear(GPIO_PIN(GPIOC, 13));
+
   gpio_init(AUDIO_RESET_PIN, GPIO_OUT, GPIO_PIN_SPEED_LOW);
   gpio_clear(AUDIO_RESET_PIN);
-
-  // keep the backlight off until the LCD is driven
   backlightLowInit();
-
   timersInit();
   delaysInit();
-  bsp_io_init();
   usbChargerInit();
 }
 
 void boardBLPreJump()
 {
   // TAS2505 requires reset pin to be high only after power on
-  // https://www.ti.com/lit/ug/slau472c/slau472c.pd fig 4.2
   gpio_set(AUDIO_RESET_PIN);
   ExtFLASH_Init();
   SDRAM_Init();
@@ -139,11 +160,12 @@ void boardBLPreJump()
 void boardBLInit()
 {
 #if defined(ROTARY_ENCODER_NAVIGATION)
-  rotaryEncoderInit();
+  // rotaryEncoderInit();
 #endif
 
   ExtFLASH_Init();
   SDRAM_Init();
+  backlightInit();
 
   // register external FLASH for DFU
   usbRegisterDFUMedia((void*)extflash_dfu_media);
@@ -158,13 +180,14 @@ void boardInit()
   // enable interrupts
   __enable_irq();
 
-  backlightLowInit();
-
 #if defined(KCX_BTAUDIO)
   btAudioInit();
 #endif
 
   ledInit();
+  gpio_init(GPIO_PIN(GPIOC, 13), GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  gpio_clear(GPIO_PIN(GPIOC, 13));
+
   boardInitModulePorts();
 
   pwrInit();
@@ -197,27 +220,24 @@ void boardInit()
 
   keysInit();
   switchInit();
-  rotaryEncoderInit();
+  // rotaryEncoderInit();
   touchPanelInit();
-  audioInit();
+  // audioInit();
   adcInit(&_adc_driver);
-  hapticInit();
+  // hapticInit();
 
   // RTC must be initialized before rambackupRestore() is called
   rtcInit();
-
-  gyroInit();
+  // gyroInit();
 }
 
 extern void rtcDisableBackupReg();
 
 void boardOff()
 {
-  lcdOff();
+  return; // Prevent shutdown when testing!
 
-  while (pwrPressed()) {
-    WDG_RESET();
-  }
+  if (!usbPlugged()) { while (pwrPressed()) { WDG_RESET(); } }
 
   SysTick->CTRL = 0; // turn off systick
 
@@ -247,4 +267,9 @@ void boardOff()
   while (1) {
 
   }
+}
+
+void ledToggleUser()
+{
+  gpio_toggle(GPIO_PIN(GPIOC, 13));
 }

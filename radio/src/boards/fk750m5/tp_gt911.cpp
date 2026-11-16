@@ -41,7 +41,16 @@
 #include <string.h>
 
 #define TP_GT911_ID "911"
+#define TP_GT9147_ID "9147"
+#define TP_GT9271_ID "9271"
 
+// FanKe FK750M5-XBH6 40-pin FPC LCD2 Touch Software I2C pins:
+// Pin 39: PG3 (TOUCH_SCLK, 4.7k pull-up R24)
+// Pin 40: PG7 (TOUCH_SDA,  4.7k pull-up R23)
+// Pin 37: PI11 (TOUCH_INT)
+// Pin 38: PI10 (TOUCH_RST)
+#define TOUCH_SW_SCL_GPIO GPIO_PIN(GPIOG, 3)
+#define TOUCH_SW_SDA_GPIO GPIO_PIN(GPIOG, 7)
 
 bool touchGT911Flag = false;
 volatile static bool touchEventOccured = false;
@@ -49,9 +58,18 @@ struct TouchData touchData;
 uint16_t touchGT911fwver = 0;
 uint32_t touchGT911hiccups = 0;
 
+// Diagnostic state placed in regular variable for SWD inspection
+volatile uint32_t g_touch_diag_status = 0; // [31:24]=chip_type(1=GT911,2=FT5x06), [23:16]=i2c_addr, [15:8]=last_state, [7:0]=init_ok
+volatile uint32_t g_touch_diag_xy = 0;     // [31:16]=last_y, [15:0]=last_x
+volatile uint32_t g_touch_diag_pid = 0;    // Product ID 4 bytes
+
+static uint8_t s_touch_i2c_addr = GT911_I2C_ADDR; // 0x14 or 0x5D (or 0x38 for FT5x06)
+static bool s_is_ft5x06 = false;
+
 static tmr10ms_t downTime = 0;
 static tmr10ms_t tapTime = 0;
 static short tapCount = 0;
+static uint32_t lastPollTick = 0;
 
 static TouchState internalTouchState = {};
 
@@ -60,51 +78,186 @@ static void _gt911_exti_isr(void)
   touchEventOccured = true;
 }
 
+// --- Software I2C (Bit-Bang Open-Drain) on PG3 (SCL) & PG7 (SDA) ---
+static inline void sw_i2c_delay(void)
+{
+  delay_us(2); // ~200 kHz I2C clock
+}
+
+static inline void sw_scl_high(void) { gpio_set(TOUCH_SW_SCL_GPIO); }
+static inline void sw_scl_low(void)  { gpio_clear(TOUCH_SW_SCL_GPIO); }
+static inline void sw_sda_high(void) { gpio_set(TOUCH_SW_SDA_GPIO); }
+static inline void sw_sda_low(void)  { gpio_clear(TOUCH_SW_SDA_GPIO); }
+static inline int  sw_sda_read(void) { return gpio_read(TOUCH_SW_SDA_GPIO); }
+
+static void sw_i2c_init_pins(void)
+{
+  gpio_init(TOUCH_SW_SCL_GPIO, GPIO_OD_PU, GPIO_PIN_SPEED_HIGH);
+  gpio_init(TOUCH_SW_SDA_GPIO, GPIO_OD_PU, GPIO_PIN_SPEED_HIGH);
+  sw_scl_high();
+  sw_sda_high();
+  delay_us(10);
+}
+
+static void sw_i2c_start(void)
+{
+  sw_sda_high();
+  sw_scl_high();
+  sw_i2c_delay();
+  sw_sda_low();
+  sw_i2c_delay();
+  sw_scl_low();
+  sw_i2c_delay();
+}
+
+static void sw_i2c_stop(void)
+{
+  sw_scl_low();
+  sw_sda_low();
+  sw_i2c_delay();
+  sw_scl_high();
+  sw_i2c_delay();
+  sw_sda_high();
+  sw_i2c_delay();
+}
+
+static bool sw_i2c_write_byte(uint8_t data)
+{
+  for (int i = 0; i < 8; i++) {
+    if (data & 0x80)
+      sw_sda_high();
+    else
+      sw_sda_low();
+    data <<= 1;
+    sw_i2c_delay();
+    sw_scl_high();
+    sw_i2c_delay();
+    sw_scl_low();
+  }
+  // Read ACK bit
+  sw_sda_high();
+  sw_i2c_delay();
+  sw_scl_high();
+  sw_i2c_delay();
+  bool ack = (sw_sda_read() == 0);
+  sw_scl_low();
+  sw_i2c_delay();
+  return ack;
+}
+
+static uint8_t sw_i2c_read_byte(bool send_ack)
+{
+  uint8_t data = 0;
+  sw_sda_high();
+  for (int i = 0; i < 8; i++) {
+    data <<= 1;
+    sw_i2c_delay();
+    sw_scl_high();
+    sw_i2c_delay();
+    if (sw_sda_read()) data |= 1;
+    sw_scl_low();
+  }
+  if (send_ack)
+    sw_sda_low();
+  else
+    sw_sda_high();
+  sw_i2c_delay();
+  sw_scl_high();
+  sw_i2c_delay();
+  sw_scl_low();
+  sw_sda_high();
+  sw_i2c_delay();
+  return data;
+}
+
+static bool sw_i2c_probe(uint8_t addr7)
+{
+  sw_i2c_start();
+  bool ack = sw_i2c_write_byte((addr7 << 1) | 0);
+  sw_i2c_stop();
+  return ack;
+}
+
 void I2C_Init_Radio(void)
 {
-  TRACE("GT911 I2C Init");
-
-  if (i2c_init(TOUCH_I2C_BUS) < 0) {
-    TRACE("GT911 ERROR: i2c_init failed");
-    return;
-  }
+  sw_i2c_init_pins();
 }
 
 bool I2C_GT911_WriteRegister(uint16_t reg, uint8_t *buf, uint8_t len)
 {
-  uint8_t uAddrAndBuf[258];
-  uAddrAndBuf[0] = (uint8_t)((reg & 0xFF00) >> 8);
-  uAddrAndBuf[1] = (uint8_t)(reg & 0x00FF);
-
-  if (len > 0) {
-    for (int i = 0; i < len; i++) {
-      uAddrAndBuf[i + 2] = buf[i];
-    }
-  }
-
-  if (stm32_i2c_master_tx(TOUCH_I2C_BUS, GT911_I2C_ADDR, uAddrAndBuf, len + 2,
-                          100) < 0) {
-    TRACE("I2C B1 ERROR: WriteRegister failed");
+  sw_i2c_start();
+  if (!sw_i2c_write_byte((s_touch_i2c_addr << 1) | 0)) {
+    sw_i2c_stop();
     return false;
   }
+  if (!sw_i2c_write_byte((uint8_t)(reg >> 8))) {
+    sw_i2c_stop();
+    return false;
+  }
+  if (!sw_i2c_write_byte((uint8_t)(reg & 0xFF))) {
+    sw_i2c_stop();
+    return false;
+  }
+  for (uint8_t i = 0; i < len; i++) {
+    if (!sw_i2c_write_byte(buf[i])) {
+      sw_i2c_stop();
+      return false;
+    }
+  }
+  sw_i2c_stop();
   return true;
 }
 
 bool I2C_GT911_ReadRegister(uint16_t reg, uint8_t *buf, uint8_t len)
 {
-  uint8_t uRegAddr[2];
-  uRegAddr[0] = (uint8_t)((reg & 0xFF00) >> 8);
-  uRegAddr[1] = (uint8_t)(reg & 0x00FF);
-
-  if (stm32_i2c_master_tx(TOUCH_I2C_BUS, GT911_I2C_ADDR, uRegAddr, 2, 10) < 0) {
-    TRACE("I2C B1 ERROR: ReadRegister write reg address failed");
+  sw_i2c_start();
+  if (!sw_i2c_write_byte((s_touch_i2c_addr << 1) | 0)) {
+    sw_i2c_stop();
     return false;
   }
-
-  if (stm32_i2c_master_rx(TOUCH_I2C_BUS, GT911_I2C_ADDR, buf, len, 100) < 0) {
-    TRACE("I2C B1 ERROR: ReadRegister read reg address failed");
+  if (!sw_i2c_write_byte((uint8_t)(reg >> 8))) {
+    sw_i2c_stop();
     return false;
   }
+  if (!sw_i2c_write_byte((uint8_t)(reg & 0xFF))) {
+    sw_i2c_stop();
+    return false;
+  }
+  sw_i2c_stop();
+
+  sw_i2c_start();
+  if (!sw_i2c_write_byte((s_touch_i2c_addr << 1) | 1)) {
+    sw_i2c_stop();
+    return false;
+  }
+  for (uint8_t i = 0; i < len; i++) {
+    buf[i] = sw_i2c_read_byte(i + 1 < len);
+  }
+  sw_i2c_stop();
+  return true;
+}
+
+// FT5x06 8-bit register read helper (for 4.3" panels using FT5426/FT5x06 @ 0x38)
+static bool I2C_FT5x06_ReadRegister(uint8_t reg, uint8_t *buf, uint8_t len)
+{
+  sw_i2c_start();
+  if (!sw_i2c_write_byte((s_touch_i2c_addr << 1) | 0)) {
+    sw_i2c_stop();
+    return false;
+  }
+  if (!sw_i2c_write_byte(reg)) {
+    sw_i2c_stop();
+    return false;
+  }
+  sw_i2c_start();
+  if (!sw_i2c_write_byte((s_touch_i2c_addr << 1) | 1)) {
+    sw_i2c_stop();
+    return false;
+  }
+  for (uint8_t i = 0; i < len; i++) {
+    buf[i] = sw_i2c_read_byte(i + 1 < len);
+  }
+  sw_i2c_stop();
   return true;
 }
 
@@ -118,214 +271,196 @@ uint8_t tp_gt911_cfgVer = GT911_CFG_NUMBER;
 
 bool touchPanelInit(void)
 {
-  uint8_t tmp[4] = {0};
+  uint8_t tmp[5] = {0};
 
   if (touchGT911Flag) {
-    gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_RISING, _gt911_exti_isr);
+    gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_BOTH, _gt911_exti_isr);
     return true;
-  } else {
-    TRACE("Touchpanel init start ...");
-
-    gpio_init(TOUCH_RST_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
-    gpio_init(TOUCH_INT_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
-    I2C_Init_Radio();
-
-    gpio_clear(TOUCH_RST_GPIO);
-    gpio_set(TOUCH_INT_GPIO);
-    delay_us(200);
-
-    gpio_set(TOUCH_RST_GPIO);
-    delay_ms(6);
-
-    gpio_clear(TOUCH_INT_GPIO);
-    delay_ms(55);
-
-    gpio_init(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_PIN_SPEED_LOW);
-
-    delay_ms(50);
-
-    TRACE("Reading Touch registry");
-    if (!I2C_GT911_ReadRegister(GT911_PRODUCT_ID_REG, tmp, 4)) {
-      TRACE("GT911 ERROR: Product ID read failed");
-    }
-
-    if (strcmp((char *)tmp, TP_GT911_ID) == 0) {
-      TRACE("GT911 chip detected");
-      tmp[0] = 0X02;
-      if (!I2C_GT911_WriteRegister(GT911_COMMAND_REG, tmp, 1)) {
-        TRACE("GT911 ERROR: write to control register failed");
-      }
-      if (!I2C_GT911_ReadRegister(GT911_CONFIG_REG, tmp, 1)) {
-        TRACE("GT911 ERROR: configuration register read failed");
-      }
-
-      TRACE("Chip config Ver:%x", tmp[0]);
-      if ((tp_gt911_cfgVer == 0) || (tmp[0] < tp_gt911_cfgVer)) { // Config ver
-        TRACE("Sending new config %d", GT911_CFG_NUMBER);
-        if (!I2C_GT911_ReadRegister(GT911_CONFIG_REG, tmp, 1)) {
-          TRACE("GT911 ERROR: configuration register read failed");
-        }
-        tp_gt911_cfgVer = tmp[0];
-      }
-
-      if (!I2C_GT911_ReadRegister(GT911_FIRMWARE_VERSION_REG, tmp, 2)) {
-        TRACE("GT911 ERROR: reading firmware version failed");
-      } else {
-        touchGT911fwver = (tmp[1] << 8) + tmp[0];
-        TRACE("GT911 FW version: %u", touchGT911fwver);
-      }
-
-      delay_ms(10);
-      tmp[0] = 0X00;
-      if (!I2C_GT911_WriteRegister(GT911_COMMAND_REG, tmp, 1)) { // end reset
-        TRACE("GT911 ERROR: write to command register failed");
-      }
-      touchGT911Flag = true;
-
-      gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_RISING, _gt911_exti_isr);
-
-      return true;
-    }
-    TRACE("GT911 chip NOT FOUND");
-    return false;
   }
+
+  TRACE("Touchpanel init start (SW I2C PG3/PG7)...");
+
+  gpio_init(TOUCH_RST_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  gpio_init(TOUCH_INT_GPIO, GPIO_OUT, GPIO_PIN_SPEED_LOW);
+  I2C_Init_Radio();
+
+  // Reset sequence to select GT911 I2C address 0x14 (INT HIGH during RST rising edge)
+  gpio_clear(TOUCH_RST_GPIO);
+  gpio_set(TOUCH_INT_GPIO);
+  delay_ms(10);
+
+  gpio_set(TOUCH_RST_GPIO);
+  delay_ms(10);
+
+  gpio_clear(TOUCH_INT_GPIO);
+  delay_ms(55);
+
+  gpio_init(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_PIN_SPEED_LOW);
+  delay_ms(50);
+
+  // Probe 0x14 and 0x5D for GT911 / GT9147
+  const uint8_t gt_addrs[2] = { 0x14, 0x5D };
+  for (int i = 0; i < 2; i++) {
+    s_touch_i2c_addr = gt_addrs[i];
+    if (sw_i2c_probe(s_touch_i2c_addr)) {
+      memset(tmp, 0, sizeof(tmp));
+      if (I2C_GT911_ReadRegister(GT911_PRODUCT_ID_REG, tmp, 4)) {
+        g_touch_diag_pid = ((uint32_t)tmp[3] << 24) | ((uint32_t)tmp[2] << 16) | ((uint32_t)tmp[1] << 8) | tmp[0];
+        if (strncmp((char *)tmp, TP_GT911_ID, 3) == 0 ||
+            strncmp((char *)tmp, TP_GT9147_ID, 4) == 0 ||
+            strncmp((char *)tmp, TP_GT9271_ID, 4) == 0 ||
+            (tmp[0] == '9')) {
+          s_is_ft5x06 = false;
+          tmp[0] = 0x02;
+          I2C_GT911_WriteRegister(GT911_COMMAND_REG, tmp, 1);
+          I2C_GT911_ReadRegister(GT911_CONFIG_REG, tmp, 1);
+          tp_gt911_cfgVer = tmp[0];
+
+          if (I2C_GT911_ReadRegister(GT911_FIRMWARE_VERSION_REG, tmp, 2)) {
+            touchGT911fwver = (tmp[1] << 8) + tmp[0];
+          }
+          delay_ms(10);
+          tmp[0] = 0x00;
+          I2C_GT911_WriteRegister(GT911_COMMAND_REG, tmp, 1);
+
+          touchGT911Flag = true;
+          g_touch_diag_status = (1UL << 24) | ((uint32_t)s_touch_i2c_addr << 16) | 0x01;
+          gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_BOTH, _gt911_exti_isr);
+          return true;
+        }
+      }
+    }
+  }
+
+  // Also check FT5x06 / FT5426 at 0x38
+  if (sw_i2c_probe(0x38)) {
+    s_touch_i2c_addr = 0x38;
+    s_is_ft5x06 = true;
+    touchGT911Flag = true;
+    g_touch_diag_status = (2UL << 24) | (0x38UL << 16) | 0x01;
+    gpio_init_int(TOUCH_INT_GPIO, GPIO_IN_PU, GPIO_BOTH, _gt911_exti_isr);
+    return true;
+  }
+
+  g_touch_diag_status = 0xEE; // Not found
+  TRACE("GT911 chip NOT FOUND");
+  return false;
 }
 
 bool I2C_ReInit(void)
 {
-  TRACE("I2C B1 ReInit");
   touchPanelDeInit();
-  if (stm32_i2c_deinit(TOUCH_I2C_BUS) < 0)
-    TRACE("I2C B1 ReInit - I2C DeInit failed");
-
-  // If DeInit fails, try to re-init anyway
-  if (!touchPanelInit()) {
-    TRACE("I2C B1 ReInit - touchPanelInit failed");
-    return false;
-  }
-  return true;
+  return touchPanelInit();
 }
 
-#if defined(SIMU) || defined(SEMIHOSTING) || defined(DEBUG)
-static const char *event2str(uint8_t ev)
+static void _process_touch_points(uint8_t pointsCount, uint16_t raw_x, uint16_t raw_y)
 {
-  switch (ev) {
-    case TE_NONE:
-      return "NONE";
-    case TE_UP:
-      return "UP";
-    case TE_DOWN:
-      return "DOWN";
-    case TE_SLIDE_END:
-      return "SLIDE_END";
-    case TE_SLIDE:
-      return "SLIDE";
-    default:
-      return "UNKNOWN";
+  uint32_t now = timersGetMsTick();
+  internalTouchState.tapCount = 0;
+
+  if (pointsCount > 0 && pointsCount <= GT911_MAX_TP) {
+    g_touch_diag_xy = ((uint32_t)raw_y << 16) | raw_x;
+    if (internalTouchState.event == TE_NONE ||
+        internalTouchState.event == TE_UP ||
+        internalTouchState.event == TE_SLIDE_END) {
+      internalTouchState.event = TE_DOWN;
+      internalTouchState.startX = internalTouchState.x = raw_x;
+      internalTouchState.startY = internalTouchState.y = raw_y;
+      downTime = now;
+    } else {
+      internalTouchState.deltaX = raw_x - internalTouchState.x;
+      internalTouchState.deltaY = raw_y - internalTouchState.y;
+      if (internalTouchState.event == TE_SLIDE ||
+          abs(internalTouchState.deltaX) >= SLIDE_RANGE ||
+          abs(internalTouchState.deltaY) >= SLIDE_RANGE) {
+        internalTouchState.event = TE_SLIDE;
+        internalTouchState.x = raw_x;
+        internalTouchState.y = raw_y;
+      }
+    }
+  } else {
+    if (internalTouchState.event == TE_SLIDE) {
+      internalTouchState.event = TE_SLIDE_END;
+    } else if (internalTouchState.event == TE_DOWN) {
+      internalTouchState.event = TE_UP;
+      if (now - downTime <= GT911_TAP_TIME) {
+        if (now - tapTime > GT911_TAP_TIME)
+          tapCount = 1;
+        else
+          tapCount++;
+        internalTouchState.tapCount = tapCount;
+        tapTime = now;
+      }
+    } else {
+      internalTouchState.event = TE_NONE;
+    }
   }
 }
-#endif
 
 struct TouchState touchPanelRead()
 {
-  uint8_t state = 0;
-
-  if (!touchEventOccured) return internalTouchState;
+  if (!touchGT911Flag) return internalTouchState;
 
   touchEventOccured = false;
 
-  uint32_t startReadStatus = timersGetMsTick();
-  do {
-    if (!I2C_GT911_ReadRegister(GT911_READ_XY_REG, &state, 1)) {
-      // ledRed();
-      touchGT911hiccups++;
-      TRACE("GT911 I2C read XY error");
-      if (!I2C_ReInit()) TRACE("I2C B1 ReInit failed");
-      return internalTouchState;
+  if (s_is_ft5x06) {
+    uint8_t buf[7] = {0};
+    if (I2C_FT5x06_ReadRegister(0x02, buf, 5)) {
+      uint8_t pointsCount = buf[0] & 0x0F;
+      uint16_t x = ((uint16_t)(buf[1] & 0x0F) << 8) | buf[2];
+      uint16_t y = ((uint16_t)(buf[3] & 0x0F) << 8) | buf[4];
+      _process_touch_points(pointsCount, x, y);
     }
+    return internalTouchState;
+  }
 
-    if (state & 0x80u) {
-      // ready
-      break;
-    }
-    sleep_ms(1);
-  } while (timersGetMsTick() - startReadStatus < GT911_TIMEOUT);
+  uint8_t state = 0;
+  if (!I2C_GT911_ReadRegister(GT911_READ_XY_REG, &state, 1)) {
+    touchGT911hiccups++;
+    return internalTouchState;
+  }
+
+  g_touch_diag_status = (g_touch_diag_status & 0xFFFF00FFUL) | ((uint32_t)state << 8);
 
   internalTouchState.deltaX = 0;
   internalTouchState.deltaY = 0;
-  TRACE("touch state = 0x%x", state);
+
   if (state & 0x80u) {
     uint8_t pointsCount = (state & 0x0Fu);
-    uint32_t now = timersGetMsTick();
-    internalTouchState.tapCount = 0;
-
     if (pointsCount > 0 && pointsCount <= GT911_MAX_TP) {
       if (!I2C_GT911_ReadRegister(GT911_READ_XY_REG + 1, touchData.data,
                                   pointsCount * sizeof(TouchPoint))) {
-        // ledRed();
         touchGT911hiccups++;
-        TRACE("GT911 I2C data read error");
-        if (!I2C_ReInit()) TRACE("I2C B1 ReInit failed");
         return internalTouchState;
       }
-        
-      if (internalTouchState.event == TE_NONE ||
-          internalTouchState.event == TE_UP ||
-          internalTouchState.event == TE_SLIDE_END) {
-        internalTouchState.event = TE_DOWN;
-        internalTouchState.startX = internalTouchState.x =
-            touchData.points[0].x;
-        internalTouchState.startY = internalTouchState.y =
-            touchData.points[0].y;
-        downTime = now;
-      } else {
-        internalTouchState.deltaX =
-            touchData.points[0].x - internalTouchState.x;
-        internalTouchState.deltaY =
-            touchData.points[0].y - internalTouchState.y;
-        if (internalTouchState.event == TE_SLIDE ||
-            abs(internalTouchState.deltaX) >= SLIDE_RANGE ||
-            abs(internalTouchState.deltaY) >= SLIDE_RANGE) {
-          internalTouchState.event = TE_SLIDE;
-          internalTouchState.x = touchData.points[0].x;
-          internalTouchState.y = touchData.points[0].y;
-        }
-      }
+      _process_touch_points(pointsCount, touchData.points[0].x, touchData.points[0].y);
     } else {
-      if (internalTouchState.event == TE_SLIDE) {
-        internalTouchState.event = TE_SLIDE_END;
-      } else if (internalTouchState.event == TE_DOWN) {
-        internalTouchState.event = TE_UP;
-        if (now - downTime <= GT911_TAP_TIME) {
-          if (now - tapTime > GT911_TAP_TIME)
-            tapCount = 1;
-          else
-            tapCount++;
-          internalTouchState.tapCount = tapCount;
-          tapTime = now;
-        }
-      } else {
-        internalTouchState.event = TE_NONE;
-      }
+      _process_touch_points(0, internalTouchState.x, internalTouchState.y);
     }
+
+    uint8_t zero = 0;
+    I2C_GT911_WriteRegister(GT911_READ_XY_REG, &zero, 1);
+  } else if (internalTouchState.event == TE_DOWN || internalTouchState.event == TE_SLIDE) {
+    // Keep state or transition cleanly on next ready frame
   }
 
-  uint8_t zero = 0;
-  if (!I2C_GT911_WriteRegister(GT911_READ_XY_REG, &zero, 1)) {
-    TRACE("GT911 ERROR: clearing XY register failed");
-  }
-
-  TRACE("touch event = %s", event2str(internalTouchState.event));
   return internalTouchState;
 }
 
 bool touchPanelEventOccured()
 {
-  return touchEventOccured;
+  if (!touchGT911Flag) return false;
+  if (touchEventOccured) return true;
+  // Fallback periodic poll every 15ms so touch works even if INT pin pulse is missed
+  uint32_t now = timersGetMsTick();
+  if (now - lastPollTick >= 15) {
+    lastPollTick = now;
+    return true;
+  }
+  return false;
 }
 
 TouchState getInternalTouchState()
 {
   return internalTouchState;
 }
-

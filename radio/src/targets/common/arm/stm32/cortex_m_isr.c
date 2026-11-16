@@ -56,7 +56,13 @@ void default_isr_handler()
       __asm__("bkpt 2");
     }
   }
-  while (1) {}
+  RCC->AHB4ENR |= RCC_AHB4ENR_GPIOCEN;
+  GPIOC->MODER &= ~(3UL << (13 * 2));
+  GPIOC->MODER |= (1UL << (13 * 2));
+  while (1) {
+    GPIOC->ODR ^= (1UL << 13);
+    for (volatile int i = 0; i < 2000000; i++);
+  }
 }
 
 typedef struct __attribute__((packed)) ContextStateFrame {
@@ -73,6 +79,13 @@ typedef struct __attribute__((packed)) ContextStateFrame {
 __attribute__((optimize("O0")))
 void hard_fault_handler_c(sContextStateFrame *frame) {
   HALT_IF_DEBUGGING();
+  RCC->AHB4ENR |= RCC_AHB4ENR_GPIOCEN;
+  GPIOC->MODER &= ~(3UL << (13 * 2));
+  GPIOC->MODER |= (1UL << (13 * 2));
+  while (1) {
+    GPIOC->ODR ^= (1UL << 13);
+    for (volatile int i = 0; i < 500000; i++);
+  }
 }
 
 void HardFault_Handler(void) {

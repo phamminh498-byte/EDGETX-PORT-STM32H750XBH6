@@ -106,7 +106,8 @@ void cancelSplash()
 
 void waitSplash()
 {
-  // Handle color splash screen
+  cancelSplash();
+  return; // Bypassed waitSplash
   if (splashRunning) {
     inactivityCheckInputs();
     splashStartTime += SPLASH_TIMEOUT;

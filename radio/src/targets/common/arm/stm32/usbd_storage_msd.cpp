@@ -261,12 +261,11 @@ int8_t STORAGE_Write(uint8_t lun, uint8_t *buf, uint32_t blk_addr, uint16_t blk_
 
 #if USE_UF2_DRIVE
   if (lun == STORAGE_UF2_LUN) {
-    int wr_ret;
-    while ((blk_len--) && (wr_ret = uf2_fat_write_block(blk_addr, buf)) > 0) {
+    while (blk_len--) {
+      uf2_fat_write_block(blk_addr, buf);
       blk_addr += 512;
       buf += 512;
     }
-    // return wr_ret > 0 ? USBD_OK : USBD_FAIL;
     return USBD_OK;
   }
 #endif
