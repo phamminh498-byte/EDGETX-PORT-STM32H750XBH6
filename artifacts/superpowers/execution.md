@@ -174,3 +174,33 @@
 - **What changed**: Copy toàn bộ mã nguồn dự án RP2040 sang `D:\edgetx\rp2040_i2c_emulator\` (loại trừ `.pio/`).
 - **Verification command**: `Get-ChildItem "D:\edgetx\rp2040_i2c_emulator" -Force`
 - **Result**: PASS.
+
+### Step 2 & 3: Commit & Push lên `myfork main` (`EDGETX-PORT`)
+- **Files changed**: 52 files (`radio/`, `rp2040_i2c_emulator/`, `artifacts/superpowers/`).
+- **What changed**:
+  - Commit `eec488cfdd`: `feat(fk750m5): enable GT911 touch, fix UF2/linker/splash/backlight boot, and add RP2040 SWD/I2C emulator`
+  - Push lên `https://github.com/phamminh498-byte/EDGETX-PORT.git` (`010ede9d67..eec488cfdd main -> main`).
+- **Verification command**: `git -C D:\edgetx ls-remote --heads myfork`
+- **Result**: PASS (`eec488cfdd6b9a05f9cd086718cdfec5565579c8 refs/heads/main`).
+
+
+## 2026-11-16: Khôi phục đúng USB Mode & bỏ trễ boot 600ms
+
+### Step 1: Sửa `tasks.cpp`, `main.cpp`, `usb_driver.cpp`
+- **Files changed**:
+  - `D:\edgetx\radio\src\tasks.cpp`
+  - `D:\edgetx\radio\src\main.cpp`
+  - `D:\edgetx\radio\src\targets\common\arm\stm32\usb_driver.cpp`
+- **What changed**:
+  - Bỏ vòng lặp nháy LED `6 * 100ms` và bỏ ép cứng `setSelectedUsbMode(USB_SERIAL_MODE); usbStart();` trước `edgeTxInit()` trong `tasks.cpp`.
+  - Khôi phục `USB_JOYSTICK_MODE` và đọc `g_eeGeneral.USBMode` trong `handleUsbConnection()` (`main.cpp`).
+  - Bỏ vòng lặp busy-wait `3000000` trong `usbStart()` (`usb_driver.cpp`).
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2`, kiểm tra Device Manager & Push GitHub
+- **Files changed**: `D:\firmware.uf2` (`2,873,856` bytes), `D:\edgetx\radio\src\tasks.cpp`, `D:\edgetx\radio\src\main.cpp`, `D:\edgetx\radio\src\targets\common\arm\stm32\usb_driver.cpp`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5616` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> Board tự khởi động lại vào SDRAM (`PC = 0xC000DDC4`, `CFSR = 0x00000000`).
+  - `Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VID_0483|VID_1209' }` -> **`Status: OK | USB Mass Storage Device | USB\VID_0483&PID_5720\200364500000`**, hết hoàn toàn `COM10` / `DIY FK750M5 Serial Port` báo chấm than vàng.
