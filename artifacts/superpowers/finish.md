@@ -1,9 +1,9 @@
-# Finish Summary: Thoát chế độ USB Storage bằng chạm màn hình hoặc phím EXIT
+# Finish Summary: Sửa lỗi chấm than vàng trên Windows cho chế độ USB Serial (`VID_0483&PID_5740`)
 
 ## 1. Review Pass (Blocker / Major / Minor / Nit)
 - **Blocker**: Không có.
-- **Major**: Không có. Đã đặt `_usbDisabled = true` khi người dùng chủ động thoát để không bị bật lại USB Storage ngay lập tức vì mạch FanKe không có `USB_VBUS_GPIO`.
-- **Minor**: Chức năng chạm / `EXIT` trên `UsbSDConnected` đã được biên dịch và nạp lên board; anh có thể chạm trực tiếp vào màn hình `USB Connected` hoặc bấm `EXIT` để kiểm chứng trực quan.
+- **Major**: Không có. `bDeviceClass = 0x02`, `bDeviceSubClass = 0x02` chỉ áp dụng trong nhánh `case USB_SERIAL_MODE:`, không ảnh hưởng tới `USB_MASS_STORAGE_MODE`, `USB_JOYSTICK_MODE` hay `USB_DFU_MODE`.
+- **Minor**: Anh chọn thử chế độ `USB Serial` trên board để xác nhận Windows nhận cổng COM sạch (không còn dấu chấm than vàng).
 - **Nit**: Không có.
 
 ---
@@ -19,6 +19,4 @@
 ---
 
 ## 3. Summary of Changes
-- **[main.cpp](file:///D:/edgetx/radio/src/main.cpp)**:
-  - Thêm `_usbExitRequested` trên `UsbSDConnected` (hiện chữ `"Tap screen or press EXIT to exit USB"`, bắt `LV_EVENT_CLICKED` và `onCancel()`).
-  - Cập nhật `handleUsbConnection()` để ngắt USB (`usbStop()`) và quay lại giao diện chính (`edgeTxResume()`) khi `_usbExitRequested == true`.
+- **[usbd_desc.c](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usbd_desc.c)**: Đặt `bDeviceClass = 0x02` và `bDeviceSubClass = 0x02` trong `USBD_FS_DeviceDescriptor()` khi `getSelectedUsbMode() == USB_SERIAL_MODE`.

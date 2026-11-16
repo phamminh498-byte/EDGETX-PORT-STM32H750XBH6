@@ -222,3 +222,18 @@
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,617` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.
   - Kiểm tra `COM9` (`'7'` `KEY_EXIT` + `'d'`).
+
+
+## 2026-11-16: Sửa lỗi chấm than vàng trên Windows ở chế độ USB Serial
+
+### Step 1: Cập nhật `USBD_FS_DeviceDescriptor()` trong `D:\edgetx\radio\src\targets\common\arm\stm32\usbd_desc.c`
+- **Files changed**: `D:\edgetx\radio\src\targets\common\arm\stm32\usbd_desc.c`
+- **What changed**: Đặt `bDeviceClass = 0x02`, `bDeviceSubClass = 0x02` khi `getSelectedUsbMode() == USB_SERIAL_MODE` để Windows 10/11 nạp `usbser.sys` trực tiếp cho toàn bộ CDC device.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2` & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\targets\common\arm\stm32\usbd_desc.c`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,617` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.

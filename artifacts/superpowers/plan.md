@@ -1,33 +1,24 @@
-# Brainstorm & Plan: Cho phép thoát chế độ USB Storage bằng chạm màn hình hoặc phím `EXIT`
+# Brainstorm & Plan: Sửa lỗi chấm than vàng trên Windows cho chế độ USB Serial (`VID_0483&PID_5740`)
 
 ## 1. Brainstorm
 
-### Mục tiêu (Goal)
-- Trên mạch **FanKe FK750M5** không có chân phần cứng `USB_VBUS_GPIO` để phát hiện rút cáp USB, nên `usbPlugged()` luôn trả về `1`. Khi chọn `USB Mode = Storage`, EdgeTX ở màn hình `USB Connected` sẽ không tự thoát được.
-- Giải pháp triệt để: Thêm cơ chế cho phép **chạm vào màn hình** hoặc **nhấn phím `EXIT`** ngay tại màn hình `USB Connected` (`UsbSDConnected` trong [main.cpp](file:///D:/edgetx/radio/src/main.cpp#L146-L245)) để ngắt USB an toàn (`usbStop()`), đóng màn hình USB và quay trở lại giao diện chính EdgeTX (`edgeTxResume()`).
+### Nguyên nhân gốc rễ (Root Cause)
+- Trong [usbd_desc.c](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usbd_desc.c#L310-L343), `USBD_FS_DeviceDescriptor()` luôn trả về `bDeviceClass = 0x00`, `bDeviceSubClass = 0x00`, `bDeviceProtocol = 0x00` kể cả khi `getSelectedUsbMode() == USB_SERIAL_MODE`.
+- Vì cấu hình CDC trong [usbd_cdc.c](file:///D:/edgetx/radio/src/thirdparty/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c#L169-L176) có 2 interface (`0x00` CDC Control và `0x01` CDC Data) nhưng không có IAD (Interface Association Descriptor), Windows 10/11 nạp `usbccgp.sys` tách 2 interface thành `MI_00` (`Code 10`) và `MI_01` (`Code 28`) và báo chấm than vàng.
 
-### Rủi ro & Ràng buộc
-- Khi người dùng thoát chủ động, phải đặt `_usbDisabled = true` để `handleUsbConnection()` không tự động bật lại USB Mass Storage ngay ở vòng lặp tiếp theo.
-- Không làm ảnh hưởng tới luồng tự ngắt USB khi `!usbPlugged()` trên các board khác.
-
-### Tiêu chí nghiệm thu (Acceptance Criteria)
-1. Khi ở màn hình `USB Connected`, chạm vào màn hình hoặc bấm phím `EXIT` (`'7'` trên `COM9`) sẽ ngắt USB Storage trên Windows và quay về giao diện chính EdgeTX.
-2. Build thành công `D:\firmware.uf2`, nạp lên board, kiểm tra thực tế và push lên GitHub (`myfork main`).
+### Giải pháp & Tiêu chí nghiệm thu
+- Khi `getSelectedUsbMode() == USB_SERIAL_MODE`, đặt `bDeviceClass = 0x02` (Communication Device Class) trong `USBD_FS_DeviceDescriptor()` để Windows gộp toàn bộ CDC device cho `usbser.sys` nhận làm 1 cổng COM chuẩn Plug & Play.
+- Build `D:\firmware.uf2`, nạp lên board, kiểm tra ở chế độ USB Serial không còn lỗi `Code 10` / `Code 28`, và push lên GitHub (`myfork main`).
 
 ---
 
 ## 2. Kế hoạch thực hiện từng bước (Step-by-Step Plan)
 
-### Bước 1: Cập nhật `UsbSDConnected` & `handleUsbConnection()` trong [main.cpp](file:///D:/edgetx/radio/src/main.cpp)
-- Thêm biến `static volatile bool _usbExitRequested = false;`.
-- Trong `UsbSDConnected`:
-  - Hiển thị dòng hướng dẫn nhỏ ở phía dưới (`"Tap screen or press EXIT to exit USB"`).
-  - Bắt sự kiện chạm (`LV_EVENT_CLICKED` trên `lvobj`) và phím `EXIT` (`onCancel()`) để đặt `_usbExitRequested = true`.
-- Trong `handleUsbConnection()`:
-  - Khi `usbStarted() && (!usbPlugged() || _usbExitRequested)`: nếu `_usbExitRequested` thì đặt `_usbDisabled = true`, reset cờ, rồi thực hiện `usbStop()`, đóng `usbConnectedWindow`, gọi `edgeTxResume()` và `setSelectedUsbMode(USB_UNSELECTED_MODE)`.
+### Bước 1: Cập nhật `USBD_FS_DeviceDescriptor()` trong [usbd_desc.c](file:///D:/edgetx/radio/src/targets/common/arm/stm32/usbd_desc.c)
+- Thêm biến `uint8_t dev_class = 0x00;` (mặc định cho MSC/HID/DFU) và đặt `dev_class = 0x02;` trong nhánh `case USB_SERIAL_MODE:`.
 
 ### Bước 2: Build `firmware.uf2` và nạp lên board qua `EDGETX_UF2`
 - Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2` vào `G:\`.
 
-### Bước 3: Kiểm tra thực tế & Push lên GitHub
-- Kiểm tra trên phần cứng + push commit lên `myfork main`.
+### Bước 3: Kiểm tra Device Manager & Push lên GitHub
+- Kiểm tra `Get-PnpDevice` khi ở chế độ Serial (hoặc kiểm tra descriptor/trạng thái) và push commit lên `myfork main`.
