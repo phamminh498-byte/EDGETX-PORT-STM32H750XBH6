@@ -298,3 +298,18 @@
 - **Verification commands & Results**:
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.
+
+
+## 2026-11-17: Hiện logo EdgeTX ngay lập tức trước khi mount thẻ SD (`sdInit()`)
+
+### Step 1: Sửa `drawSplash()` trong `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`
+- **Files changed**: `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`
+- **What changed**: Bỏ `if (!sdMounted()) sdInit();` ở đầu `drawSplash()`; vẽ thẳng logo EdgeTX tích hợp (`__bmp_splash_logo`) khi chưa mount SD để `BACKLIGHT_ENABLE()` bật sáng logo ngay trước khi chạy `sdInit()`.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2`, kiểm tra & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE0A`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.

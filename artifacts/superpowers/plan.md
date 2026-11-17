@@ -1,28 +1,24 @@
-# Brainstorm & Plan: Khôi phục logo khởi động EdgeTX & bật đèn nền ngay khi vẽ xong logo (~0.4s)
+# Brainstorm & Plan: Hiện logo EdgeTX ngay lập tức (~0.4s) trước khi mount thẻ SD (`sdInit()`)
 
 ## 1. Brainstorm
 
-### Mục tiêu (Goal)
-- Người dùng vẫn muốn **hiển thị đầy đủ logo khởi động EdgeTX** (`startSplash()` + `waitSplash()`), nhưng muốn từ lúc cấp nguồn / Reset STM32 tới lúc **hiện logo phải thật nhanh** (như TX15).
-- Hiện tại chúng ta đã rút ngắn `boardInit()` (`LSE` + `I2C`) xuống chỉ còn **~0.35s**, nhưng:
-  1. Trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L89-L111) đang có 2 dòng `return;` bypass `startSplash()` và `waitSplash()`.
-  2. Trong [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1583-L1615), `BACKLIGHT_ENABLE()` chỉ được gọi **sau** `storageReadRadioSettings(false)` (có thể bị trễ thêm do `sdInit()`), khiến màn hình vẫn tối thêm một lúc dù logo đã vẽ xong.
+### Nguyên nhân gốc rễ
+- Trên khởi động nguội / bấm nút `Reset` cứng (`!UNEXPECTED_SHUTDOWN()`), `drawSplash()` ([startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L51-L64)) gọi `if (!sdMounted()) sdInit();` và `new StaticImage(...)` **trước khi `BACKLIGHT_ENABLE()` chạy**.
+- Khi chưa có thẻ SD hoặc thẻ SD mount chậm, `sdInit()` làm màn hình tối om suốt 5–6 giây trước khi logo kịp bật sáng.
 
-### Tiêu chí nghiệm thu
-1. Khôi phục `startSplash()` và `waitSplash()` để hiển thị logo khởi động EdgeTX bình thường.
-2. Bật `BACKLIGHT_ENABLE()` ngay sau `startSplash()` trong `edgetx.cpp` để logo sáng lên ngay lập tức (~0.4s sau Reset).
-3. Build `D:\firmware.uf2`, nạp lên board, kiểm tra thực tế và push lên GitHub (`myfork main`).
+### Giải pháp & Tiêu chí nghiệm thu
+- Trong `drawSplash()`: bỏ `if (!sdMounted()) sdInit();` và chỉ kiểm tra `BITMAPS_PATH "/" SPLASH_FILE` khi `sdMounted()` đã sẵn sàng; nếu chưa mount SD thì vẽ ngay logo EdgeTX tích hợp (`__bmp_splash_logo`) để `BACKLIGHT_ENABLE()` bật sáng logo chỉ sau ~0.4 giây, còn `sdInit()` chạy ở bước kế tiếp trong `edgeTxInit()` ([edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1639)) trong khi logo đã hiển thị.
 
 ---
 
 ## 2. Kế hoạch thực hiện từng bước (Step-by-Step Plan)
 
-### Bước 1: Khôi phục logo khởi động & bật đèn nền sớm ngay sau `startSplash()`
-- Trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L89-L112): bỏ 2 dòng `return;` bypass trong `startSplash()` và `waitSplash()`.
-- Trong [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1582-L1586): gọi `backlightEnable(BACKLIGHT_LEVEL_MAX)` (hoặc `BACKLIGHT_ENABLE()` với độ sáng mặc định) ngay sau `startSplash()` để logo hiện ra lập tức, trước khi đọc SD (`storageReadRadioSettings`).
+### Bước 1: Cập nhật `drawSplash()` trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)
+- Bỏ `if (!sdMounted()) sdInit();` ở dòng 53.
+- Chỉ tạo `StaticImage` khi `sdMounted()`; nếu `!sdMounted()` thì vẽ ngay `__bmp_splash_logo` và gọi `MainWindow::instance()->run()`.
 
 ### Bước 2: Build `firmware.uf2` và nạp lên board qua `EDGETX_UF2`
 - Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2` vào `G:\`.
 
 ### Bước 3: Kiểm tra thực tế & Push lên GitHub
-- Xác nhận logo EdgeTX hiện nhanh sau Reset, vào màn hình chính ổn định, và push commit lên `myfork main`.
+- Người dùng bấm `Reset` cứng kiểm tra logo lên nhanh (~0.4–1s) và push commit lên `myfork main`.

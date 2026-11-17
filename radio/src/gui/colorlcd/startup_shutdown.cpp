@@ -50,18 +50,20 @@ static Window* splashScreen = nullptr;
 
 void drawSplash()
 {
-  if (!sdMounted()) sdInit();
-
   splashScreen = new Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H});
   lv_obj_set_parent(splashScreen->getLvObj(), lv_layer_top());
 
   etx_solid_bg(splashScreen->getLvObj(), COLOR_BLACK_INDEX);
 
-  auto bg = new StaticImage(splashScreen, {0, 0, LCD_W, LCD_H},
-                            BITMAPS_PATH "/" SPLASH_FILE);
-  bg->show(bg->hasImage());
+  bool hasCustomSplash = false;
+  if (sdMounted()) {
+    auto bg = new StaticImage(splashScreen, {0, 0, LCD_W, LCD_H},
+                              BITMAPS_PATH "/" SPLASH_FILE);
+    hasCustomSplash = bg->hasImage();
+    bg->show(hasCustomSplash);
+  }
 
-  if (!bg->hasImage()) {
+  if (!hasCustomSplash) {
     LZ4Bitmap* logo = (LZ4Bitmap*)__bmp_splash_logo;
     coord_t x = (LANDSCAPE ? LCD_W / 3 : LCD_W / 2) - logo->width / 2;
     coord_t y = (LANDSCAPE ? LCD_H / 2 : LCD_H * 2 / 5) - logo->height / 2;
