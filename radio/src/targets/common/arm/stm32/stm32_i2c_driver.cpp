@@ -338,6 +338,7 @@ static uint32_t I2C_Compute_SCLL_SCLH (uint32_t clock_src_freq, uint32_t I2C_spe
 
           /* tSCL = tf + tLOW + tr + tHIGH */
           uint32_t tscl = tscl_l + tscl_h + I2C_Charac[I2C_speed].trise + I2C_Charac[I2C_speed].tfall;
+          if (tscl > clk_max) break;
 
           if ((tscl >= clk_min) && (tscl <= clk_max) && (tscl_h >= I2C_Charac[I2C_speed].hscl_min) && (ti2cclk < tscl_h))
           {
@@ -355,6 +356,7 @@ static uint32_t I2C_Compute_SCLL_SCLH (uint32_t clock_src_freq, uint32_t I2C_spe
               I2c_valid_timing[count].scll = scll;
               I2c_valid_timing[count].sclh = sclh;
               ret = count;
+              if (error == 0) return ret;
             }
           }
         }

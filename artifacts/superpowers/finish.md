@@ -1,26 +1,25 @@
-# Finish Summary: Tối ưu tốc độ khởi động EdgeTX (< 1.5s như TX15)
+# Finish Summary: Tối ưu `I2C_Compute_SCLL_SCLH` & bỏ vẽ Splash thừa (< 1s boot)
 
 ## 1. Review Pass (Blocker / Major / Minor / Nit)
-- **Blocker**: Không có. (Đã giữ lại `ExtFLASH_Init()` trong `boardBLPreJump()` để tránh lỗi BusFault `0x90000000` khi bỏ qua `boardBLStartCondition()` qua `_reboot_cmd == 0xCAFEDEAD`).
-- **Major**: Không có.
-- **Minor**: Cảnh báo biên dịch cũ không liên quan trong `board.cpp:82` (`'void gyroInit()' defined but not used`).
+- **Blocker**: Không có.
+- **Major**: Không có. `if (tscl > clk_max) break;` giữ nguyên 100% tính đúng đắn vì `tscl` tăng đơn điệu theo `sclh`; `if (error == 0) return ret;` dừng ngay khi tìm được sai số bằng 0.
+- **Minor**: `startSplash()` được bypass khi `waitSplash()` đang ở chế độ bỏ qua; nếu sau này cần bật lại màn hình Splash, chỉ cần bỏ dòng `return;` ở đầu `startSplash()` và `waitSplash()` trong `startup_shutdown.cpp`.
 - **Nit**: Không có.
 
 ---
 
 ## 2. Verification Commands & Results
-1. **Build Bootloader & Firmware**:
+1. **Build Firmware**:
    ```powershell
-   cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8
+   cmake --build D:\edgetx\build\fk750m5 --target firmware -j8
    ```
-   - **Kết quả**: `exit code 0`.
-2. **Nạp `D:\bootloader.bin` (`53,616` bytes) & `D:\firmware.uf2`**: **PASS**.
-3. **Kiểm tra thời gian khởi động qua `COM9` (`'b'` -> `1.5s` -> `'d'`)**:
-   - **Kết quả**: `PC = 0xC000915E`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` (EdgeTX đã chạy ổn định trong SDRAM chỉ sau ~1.5 giây).
+   - **Kết quả**: `exit code 0` (`5,552` blocks, `D:\firmware.uf2`).
+2. **Nạp `D:\firmware.uf2` qua `EDGETX_UF2` (`G:\`) & Đo tiến độ boot qua `COM9` (`'b'` + `'d'`)**:
+   - `+500 ms`: `PC = 0xC0068D84` (`sweeplist` trong Lua — đã xong toàn bộ `boardInit()` & `I2C` & `RTC` & `Touch`).
+   - `+1000 ms`: `PC = 0xC000DE06` (FreeRTOS Idle / vòng lặp chính EdgeTX).
 
 ---
 
 ## 3. Summary of Changes
-- **[CMakeLists.txt](file:///D:/edgetx/radio/src/targets/fk750m5/CMakeLists.txt)**: Thêm `-DLSE_STARTUP_TIMEOUT=200U`.
-- **[rtc_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/rtc_driver.cpp)**: Thêm fallback sang `RCC_LSI_ON` / `RCC_RTCCLKSOURCE_LSI` nếu `LSE` không khởi động trong `200ms`.
-- **[board.cpp](file:///D:/edgetx/radio/src/boards/fk750m5/board.cpp)**: Giữ nguyên `ExtFLASH_Init()` trong `boardBLPreJump()`.
+- **[stm32_i2c_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/stm32_i2c_driver.cpp)**: Thêm `if (tscl > clk_max) break;` và `if (error == 0) return ret;` trong `I2C_Compute_SCLL_SCLH()`.
+- **[startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)**: Bỏ vẽ `startSplash()` thừa khi `waitSplash()` đang bị bỏ qua.

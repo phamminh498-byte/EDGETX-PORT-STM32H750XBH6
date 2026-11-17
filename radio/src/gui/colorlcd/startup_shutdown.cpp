@@ -88,6 +88,7 @@ static bool splashRunning = false;
 
 void startSplash()
 {
+  return; // Bypassed startSplash since waitSplash immediately cancels it
   if (!UNEXPECTED_SHUTDOWN()) {
     splashStartTime = get_tmr10ms();
     splashRunning = true;

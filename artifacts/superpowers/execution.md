@@ -259,3 +259,23 @@
   - `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8` -> **PASS**.
   - Nạp `D:\bootloader.bin` (`53,616` bytes) qua `COM9` (`'f'`) + `D:\firmware.uf2` qua `G:\` (`EDGETX_UF2`).
   - Gửi `'b'` -> đợi `1.5s` -> gửi `'d'`: `PC = 0xC000915E`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS** (đã vào EdgeTX trong < 1.5s).
+
+
+## 2026-11-17: Tối ưu `I2C_Compute_SCLL_SCLH` & bỏ vẽ Splash thừa
+
+### Step 1: Sửa `stm32_i2c_driver.cpp` và `startup_shutdown.cpp`
+- **Files changed**:
+  - `D:\edgetx\radio\src\targets\common\arm\stm32\stm32_i2c_driver.cpp`
+  - `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`
+- **What changed**:
+  - Thêm `if (tscl > clk_max) break;` và `if (error == 0) return ret;` trong `I2C_Compute_SCLL_SCLH()`.
+  - Bỏ qua vẽ `startSplash()` thừa vì `waitSplash()` hủy ngay.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2`, đo lại tốc độ khởi động & Push GitHub
+- **Files changed**: `D:\edgetx\radio\src\targets\common\arm\stm32\stm32_i2c_driver.cpp`, `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,552` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.
+  - Lấy mẫu `PC` sau Reset (`'b'`): tại **`+500 ms`**, CPU đã qua hết `boardInit()` / `I2C` / `RTC` / `Touch` và vào tới `Lua` (`0xC0068D84`), tại **`+1000 ms`** đã vào vòng lặp chính (`0xC000DE06`).
