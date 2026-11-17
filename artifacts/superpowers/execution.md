@@ -343,3 +343,39 @@
 - **Verification commands & Results**:
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE0E`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.
+
+
+## 2026-11-17: Đo thời gian từng chặng (ms) khi Reset cứng và hiển thị lên Splash Screen
+
+### Step 1: Ghi timestamp tại `boardBLPreJump()`, `boardInit()`, `startSplash()` và hiển thị lên `drawSplash()`
+- **Files changed**:
+  - `D:\edgetx\radio\src\boards\fk750m5\board.cpp`
+  - `D:\edgetx\radio\src\edgetx.cpp`
+  - `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+
+## 2026-11-17: Đo thời gian Bootloader (`BL` tại `0x2001FFF8`) và Firmware (`SP`)
+
+### Step 1: Ghi `BL` vào `0x2001FFF8` và `g_boot_sp_ms` vào `drawSplash()`
+- **Files changed**: `board.cpp`, `edgetx.cpp`, `startup_shutdown.cpp`
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+
+## 2026-11-17: Sửa lỗi `ExtFLASH_Init()` gọi lặp gây treo `5,000 ms` trong Bootloader
+
+### Step 1: Sửa `boardBLPreJump()` trong `board.cpp` và dọn code đo tạm
+- **Files changed**: `board.cpp`, `edgetx.cpp`, `startup_shutdown.cpp`
+- **What changed**:
+  - Bọc `if ((QUADSPI->CCR & QUADSPI_CCR_FMODE) != QUADSPI_CCR_FMODE) { ExtFLASH_Init(); }` trong `boardBLPreJump()` để tránh `HAL_QSPI_Init()` chờ `BUSY` 5 giây khi `QUADSPI` đã ở Memory-Mapped Mode.
+  - Dọn sạch code đo tạm `0x2001FFF8` / `g_boot_sp_ms`.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\bootloader.bin` & `D:\firmware.uf2`, kiểm tra & Push GitHub
+- **Files changed**: `D:\edgetx\radio\src\boards\fk750m5\board.cpp`, `D:\bootloader.bin`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8` -> **PASS**.
+  - Nạp `D:\bootloader.bin` qua `COM9` (`'f'`) + `D:\firmware.uf2` qua `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.

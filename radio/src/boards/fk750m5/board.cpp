@@ -150,7 +150,10 @@ void boardBLPreJump()
 {
   // TAS2505 requires reset pin to be high only after power on
   gpio_set(AUDIO_RESET_PIN);
-  ExtFLASH_Init();
+  // Avoid re-initializing QSPI when already in memory-mapped mode (prevents 5000ms BUSY timeout)
+  if ((QUADSPI->CCR & QUADSPI_CCR_FMODE) != QUADSPI_CCR_FMODE) {
+    ExtFLASH_Init();
+  }
   SDRAM_Init();
 
   // Stop 1ms timer
