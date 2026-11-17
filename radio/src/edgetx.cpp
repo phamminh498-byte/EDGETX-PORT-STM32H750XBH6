@@ -1580,8 +1580,13 @@ void edgeTxInit()
 #endif
 
   // Show splash screen (color LCD)
-  if (!(startOptions & OPENTX_START_NO_SPLASH))
+  if (!(startOptions & OPENTX_START_NO_SPLASH)) {
     startSplash();
+#if defined(COLORLCD)
+    currentBacklightBright = requiredBacklightBright = BACKLIGHT_LEVEL_MAX;
+    BACKLIGHT_ENABLE();
+#endif
+  }
 
 #if !defined(COLORLCD)
   // TODO add a function for this (duplicated)

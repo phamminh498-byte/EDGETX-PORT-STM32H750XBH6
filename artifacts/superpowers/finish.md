@@ -1,9 +1,9 @@
-# Finish Summary: Tối ưu `I2C_Compute_SCLL_SCLH` & bỏ vẽ Splash thừa (< 1s boot)
+# Finish Summary: Khôi phục logo khởi động EdgeTX & bật đèn nền ngay sau `startSplash()`
 
 ## 1. Review Pass (Blocker / Major / Minor / Nit)
 - **Blocker**: Không có.
-- **Major**: Không có. `if (tscl > clk_max) break;` giữ nguyên 100% tính đúng đắn vì `tscl` tăng đơn điệu theo `sclh`; `if (error == 0) return ret;` dừng ngay khi tìm được sai số bằng 0.
-- **Minor**: `startSplash()` được bypass khi `waitSplash()` đang ở chế độ bỏ qua; nếu sau này cần bật lại màn hình Splash, chỉ cần bỏ dòng `return;` ở đầu `startSplash()` và `waitSplash()` trong `startup_shutdown.cpp`.
+- **Major**: Không có. `BACKLIGHT_ENABLE()` được gọi ngay sau `startSplash()` giúp logo hiện lên sớm (~0.4s sau Reset) trong lúc `storageReadRadioSettings()` và `sdInit()` chạy phía sau.
+- **Minor**: Không có.
 - **Nit**: Không có.
 
 ---
@@ -13,13 +13,12 @@
    ```powershell
    cmake --build D:\edgetx\build\fk750m5 --target firmware -j8
    ```
-   - **Kết quả**: `exit code 0` (`5,552` blocks, `D:\firmware.uf2`).
-2. **Nạp `D:\firmware.uf2` qua `EDGETX_UF2` (`G:\`) & Đo tiến độ boot qua `COM9` (`'b'` + `'d'`)**:
-   - `+500 ms`: `PC = 0xC0068D84` (`sweeplist` trong Lua — đã xong toàn bộ `boardInit()` & `I2C` & `RTC` & `Touch`).
-   - `+1000 ms`: `PC = 0xC000DE06` (FreeRTOS Idle / vòng lặp chính EdgeTX).
+   - **Kết quả**: `exit code 0` (`5,618` blocks, `D:\firmware.uf2`).
+2. **Nạp `D:\firmware.uf2` qua `EDGETX_UF2` (`G:\`) & Kiểm tra CPU (`COM9` `'d'`)**:
+   - **Kết quả**: `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` (chạy ổn định trong SDRAM).
 
 ---
 
 ## 3. Summary of Changes
-- **[stm32_i2c_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/stm32_i2c_driver.cpp)**: Thêm `if (tscl > clk_max) break;` và `if (error == 0) return ret;` trong `I2C_Compute_SCLL_SCLH()`.
-- **[startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)**: Bỏ vẽ `startSplash()` thừa khi `waitSplash()` đang bị bỏ qua.
+- **[startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)**: Khôi phục `startSplash()` và `waitSplash()` bình thường.
+- **[edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp)**: Bật `BACKLIGHT_ENABLE()` ngay sau `startSplash()`.

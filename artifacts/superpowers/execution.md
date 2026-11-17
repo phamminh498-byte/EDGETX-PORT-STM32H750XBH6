@@ -279,3 +279,22 @@
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,552` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.
   - Lấy mẫu `PC` sau Reset (`'b'`): tại **`+500 ms`**, CPU đã qua hết `boardInit()` / `I2C` / `RTC` / `Touch` và vào tới `Lua` (`0xC0068D84`), tại **`+1000 ms`** đã vào vòng lặp chính (`0xC000DE06`).
+
+
+## 2026-11-17: Khôi phục logo khởi động EdgeTX & bật đèn nền ngay sau `startSplash()`
+
+### Step 1: Sửa `startup_shutdown.cpp` và `edgetx.cpp`
+- **Files changed**:
+  - `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`
+  - `D:\edgetx\radio\src\edgetx.cpp`
+- **What changed**:
+  - Bỏ 2 dòng `return;` bypass trong `startSplash()` và `waitSplash()` để hiển thị đầy đủ logo EdgeTX.
+  - Gọi `BACKLIGHT_ENABLE()` ngay sau `startSplash()` trong `edgetx.cpp` để logo sáng lên ngay trước khi đọc thẻ SD.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2` & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\gui\colorlcd\startup_shutdown.cpp`, `D:\edgetx\radio\src\edgetx.cpp`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.

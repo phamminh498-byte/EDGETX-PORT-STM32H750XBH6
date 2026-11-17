@@ -1,26 +1,28 @@
-# Brainstorm & Plan: Tối ưu `I2C_Compute_SCLL_SCLH` & bỏ vẽ Splash thừa để boot nhanh như TX15
+# Brainstorm & Plan: Khôi phục logo khởi động EdgeTX & bật đèn nền ngay khi vẽ xong logo (~0.4s)
 
 ## 1. Brainstorm
 
-### Phát hiện từ đo `PC` trực tiếp qua SWD
-- Tại `t = 500 ms` sau Reset, CPU vẫn đang kẹt trong `stm32_i2c_init()` (`I2C_Compute_SCLL_SCLH` tại [stm32_i2c_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/stm32_i2c_driver.cpp#L334)) do vòng lặp vét cạn `16 x 256 x 256` (~1.05 triệu lần) không có `break` / `return` sớm.
-- Tại `t = 2,500 ms`, LVGL vẫn đang dựng giao diện sau khi `startSplash()` vẽ Splash rồi `waitSplash()` lại hủy ngay.
+### Mục tiêu (Goal)
+- Người dùng vẫn muốn **hiển thị đầy đủ logo khởi động EdgeTX** (`startSplash()` + `waitSplash()`), nhưng muốn từ lúc cấp nguồn / Reset STM32 tới lúc **hiện logo phải thật nhanh** (như TX15).
+- Hiện tại chúng ta đã rút ngắn `boardInit()` (`LSE` + `I2C`) xuống chỉ còn **~0.35s**, nhưng:
+  1. Trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L89-L111) đang có 2 dòng `return;` bypass `startSplash()` và `waitSplash()`.
+  2. Trong [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1583-L1615), `BACKLIGHT_ENABLE()` chỉ được gọi **sau** `storageReadRadioSettings(false)` (có thể bị trễ thêm do `sdInit()`), khiến màn hình vẫn tối thêm một lúc dù logo đã vẽ xong.
 
 ### Tiêu chí nghiệm thu
-1. `I2C_Compute_SCLL_SCLH()` cho kết quả **giống hệt 100%** nhưng dừng ngay khi `tscl > clk_max` (vì `tscl` tăng đơn điệu theo `sclh`) hoặc khi `error == 0`.
-2. `startSplash()` không vẽ màn hình Splash thừa khi `waitSplash()` đang bỏ qua.
-3. Thời gian boot từ Reset đến màn hình chính EdgeTX giảm rõ rệt, `firmware.uf2` nạp thành công và push lên GitHub.
+1. Khôi phục `startSplash()` và `waitSplash()` để hiển thị logo khởi động EdgeTX bình thường.
+2. Bật `BACKLIGHT_ENABLE()` ngay sau `startSplash()` trong `edgetx.cpp` để logo sáng lên ngay lập tức (~0.4s sau Reset).
+3. Build `D:\firmware.uf2`, nạp lên board, kiểm tra thực tế và push lên GitHub (`myfork main`).
 
 ---
 
 ## 2. Kế hoạch thực hiện từng bước (Step-by-Step Plan)
 
-### Bước 1: Tối ưu `stm32_i2c_driver.cpp` và `startup_shutdown.cpp`
-- Sửa `I2C_Compute_SCLL_SCLH()` trong [stm32_i2c_driver.cpp](file:///D:/edgetx/radio/src/targets/common/arm/stm32/stm32_i2c_driver.cpp#L340-L360): thêm `if (tscl > clk_max) break;` và `if (error == 0) return count;`.
-- Sửa `startSplash()` trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L89-L96): return sớm vì `waitSplash()` đang bỏ qua.
+### Bước 1: Khôi phục logo khởi động & bật đèn nền sớm ngay sau `startSplash()`
+- Trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L89-L112): bỏ 2 dòng `return;` bypass trong `startSplash()` và `waitSplash()`.
+- Trong [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1582-L1586): gọi `backlightEnable(BACKLIGHT_LEVEL_MAX)` (hoặc `BACKLIGHT_ENABLE()` với độ sáng mặc định) ngay sau `startSplash()` để logo hiện ra lập tức, trước khi đọc SD (`storageReadRadioSettings`).
 
 ### Bước 2: Build `firmware.uf2` và nạp lên board qua `EDGETX_UF2`
-- Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2`.
+- Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2` vào `G:\`.
 
-### Bước 3: Đo lại thời gian khởi động qua SWD & Push lên GitHub
-- Lấy mẫu `PC` sau Reset (`500ms`, `1000ms`, `1500ms`) và push commit lên `myfork main`.
+### Bước 3: Kiểm tra thực tế & Push lên GitHub
+- Xác nhận logo EdgeTX hiện nhanh sau Reset, vào màn hình chính ổn định, và push commit lên `myfork main`.
