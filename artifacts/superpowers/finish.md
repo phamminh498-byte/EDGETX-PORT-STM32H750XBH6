@@ -1,9 +1,9 @@
-# Finish Summary: Hiện logo EdgeTX ngay lập tức (~0.4s) trước khi mount thẻ SD (`sdInit()`)
+# Finish Summary: Sửa `currentBacklightBright = 0` để bật sáng logo ngay lập tức
 
 ## 1. Review Pass (Blocker / Major / Minor / Nit)
 - **Blocker**: Không có.
-- **Major**: Không có. Đã bỏ `if (!sdMounted()) sdInit();` khỏi `drawSplash()`, giúp logo EdgeTX tích hợp (`__bmp_splash_logo`) hiện sáng ngay lập tức (~0.4s sau Reset/cấp nguồn) trước khi `edgeTxInit()` chạy `sdInit()`.
-- **Minor**: Nếu người dùng có file ảnh splash tùy chỉnh trên thẻ SD (`BITMAPS/splash.png`), firmware vẫn sẽ hiển thị logo tích hợp ở lần đầu nếu SD chưa được mount trước đó.
+- **Major**: Không có. Đã sửa từ `BACKLIGHT_LEVEL_MAX` (`100`, tức độ sáng = `0`) sang `0` (tức độ sáng tối đa `100`) ngay sau `startSplash()` trong `edgetx.cpp`.
+- **Minor**: Không có.
 - **Nit**: Không có.
 
 ---
@@ -15,9 +15,9 @@
    ```
    - **Kết quả**: `exit code 0` (`5,618` blocks, `D:\firmware.uf2`).
 2. **Nạp `D:\firmware.uf2` qua `EDGETX_UF2` (`G:\`) & Kiểm tra CPU (`COM9` `'d'`)**:
-   - **Kết quả**: `PC = 0xC000DE0A`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` (chạy ổn định trong SDRAM).
+   - **Kết quả**: `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.
 
 ---
 
 ## 3. Summary of Changes
-- **[startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)**: Bỏ gọi `sdInit()` chặn màn hình trong `drawSplash()`, chỉ kiểm tra ảnh tùy chỉnh khi `sdMounted()` đã sẵn sàng, mặc định vẽ ngay `__bmp_splash_logo`.
+- **[edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp)**: Đổi `currentBacklightBright = requiredBacklightBright = 0;` trước `BACKLIGHT_ENABLE()` ngay sau `startSplash()`.

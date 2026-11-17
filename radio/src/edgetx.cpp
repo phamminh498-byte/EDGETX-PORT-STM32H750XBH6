@@ -1583,7 +1583,7 @@ void edgeTxInit()
   if (!(startOptions & OPENTX_START_NO_SPLASH)) {
     startSplash();
 #if defined(COLORLCD)
-    currentBacklightBright = requiredBacklightBright = BACKLIGHT_LEVEL_MAX;
+    currentBacklightBright = requiredBacklightBright = 0;
     BACKLIGHT_ENABLE();
 #endif
   }

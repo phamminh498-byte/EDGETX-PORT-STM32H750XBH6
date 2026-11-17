@@ -313,3 +313,18 @@
 - **Verification commands & Results**:
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE0A`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.
+
+
+## 2026-11-17: Sửa `currentBacklightBright = 0` để bật sáng logo ngay lập tức
+
+### Step 1: Sửa `D:\edgetx\radio\src\edgetx.cpp`
+- **Files changed**: `D:\edgetx\radio\src\edgetx.cpp`
+- **What changed**: Đổi `currentBacklightBright = requiredBacklightBright = BACKLIGHT_LEVEL_MAX;` thành `0` (vì `BACKLIGHT_ENABLE()` truyền `BACKLIGHT_LEVEL_MAX - currentBacklightBright` vào `backlightEnable()`).
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp `D:\firmware.uf2` & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\edgetx.cpp`, `D:\firmware.uf2`.
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,618` blocks).
+  - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.

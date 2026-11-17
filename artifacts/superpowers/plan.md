@@ -1,24 +1,11 @@
-# Brainstorm & Plan: Hiện logo EdgeTX ngay lập tức (~0.4s) trước khi mount thẻ SD (`sdInit()`)
+# Brainstorm & Plan: Sửa giá trị `currentBacklightBright = 0` khi bật đèn nền sớm sau `startSplash()`
 
 ## 1. Brainstorm
+- `BACKLIGHT_ENABLE()` trong [board.h](file:///D:/edgetx/radio/src/boards/fk750m5/board.h#L191-L195) tính `backlightEnable(BACKLIGHT_LEVEL_MAX - currentBacklightBright)`.
+- Đặt `currentBacklightBright = BACKLIGHT_LEVEL_MAX` (`100`) khiến `100 - 100 = 0` (tắt đèn nền) suốt thời gian đọc SD / Lua / models khi khởi động nguội / Reset cứng.
+- Sửa thành `currentBacklightBright = requiredBacklightBright = 0;` trong [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1586) để bật sáng logo ngay lập tức (~0.4s).
 
-### Nguyên nhân gốc rễ
-- Trên khởi động nguội / bấm nút `Reset` cứng (`!UNEXPECTED_SHUTDOWN()`), `drawSplash()` ([startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp#L51-L64)) gọi `if (!sdMounted()) sdInit();` và `new StaticImage(...)` **trước khi `BACKLIGHT_ENABLE()` chạy**.
-- Khi chưa có thẻ SD hoặc thẻ SD mount chậm, `sdInit()` làm màn hình tối om suốt 5–6 giây trước khi logo kịp bật sáng.
-
-### Giải pháp & Tiêu chí nghiệm thu
-- Trong `drawSplash()`: bỏ `if (!sdMounted()) sdInit();` và chỉ kiểm tra `BITMAPS_PATH "/" SPLASH_FILE` khi `sdMounted()` đã sẵn sàng; nếu chưa mount SD thì vẽ ngay logo EdgeTX tích hợp (`__bmp_splash_logo`) để `BACKLIGHT_ENABLE()` bật sáng logo chỉ sau ~0.4 giây, còn `sdInit()` chạy ở bước kế tiếp trong `edgeTxInit()` ([edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp#L1639)) trong khi logo đã hiển thị.
-
----
-
-## 2. Kế hoạch thực hiện từng bước (Step-by-Step Plan)
-
-### Bước 1: Cập nhật `drawSplash()` trong [startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)
-- Bỏ `if (!sdMounted()) sdInit();` ở dòng 53.
-- Chỉ tạo `StaticImage` khi `sdMounted()`; nếu `!sdMounted()` thì vẽ ngay `__bmp_splash_logo` và gọi `MainWindow::instance()->run()`.
-
-### Bước 2: Build `firmware.uf2` và nạp lên board qua `EDGETX_UF2`
-- Build `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` và nạp `D:\firmware.uf2` vào `G:\`.
-
-### Bước 3: Kiểm tra thực tế & Push lên GitHub
-- Người dùng bấm `Reset` cứng kiểm tra logo lên nhanh (~0.4–1s) và push commit lên `myfork main`.
+## 2. Kế hoạch thực hiện
+1. Sửa `BACKLIGHT_LEVEL_MAX` -> `0` tại dòng 1586 của [edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp).
+2. Build `firmware.uf2` và nạp qua `EDGETX_UF2`.
+3. Kiểm tra & push lên `myfork main`.
