@@ -81,8 +81,9 @@ void drawSplash()
 #endif
   }
 
-  // Refresh to show splash screen
+  // Refresh to show splash screen immediately
   MainWindow::instance()->run();
+  lv_refr_now(nullptr);
 }
 
 static tmr10ms_t splashStartTime = 0;
