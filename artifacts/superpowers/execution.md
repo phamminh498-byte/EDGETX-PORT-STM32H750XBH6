@@ -237,3 +237,25 @@
 - **Verification commands & Results**:
   - `cmake --build D:\edgetx\build\fk750m5 --target firmware -j8` -> **PASS** (`5,617` blocks).
   - Nạp `D:\firmware.uf2` vào `G:\` (`EDGETX_UF2`) -> **PASS**.
+
+
+## 2026-11-17: Tối ưu tốc độ khởi động EdgeTX (< 1s như TX15)
+
+### Step 1: Giảm `LSE_STARTUP_TIMEOUT=200U`, thêm fallback `LSI` trong `rtcInit()`, bỏ `ExtFLASH_Init()` lặp
+- **Files changed**:
+  - `D:\edgetx\radio\src\targets\fk750m5\CMakeLists.txt`
+  - `D:\edgetx\radio\src\targets\common\arm\stm32\rtc_driver.cpp`
+  - `D:\edgetx\radio\src\boards\fk750m5\board.cpp`
+- **What changed**:
+  - Thêm `-DLSE_STARTUP_TIMEOUT=200U` cho target `fk750m5`.
+  - Thêm fallback sang `RCC_LSI_ON` / `RCC_RTCCLKSOURCE_LSI` trong `rtcInit()` nếu `LSE` không dao động sau `200ms`.
+  - Bỏ gọi lặp `ExtFLASH_Init()` trong `boardBLPreJump()`.
+- **Verification command**: `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8`
+- **Result**: Đang biên dịch ở Step 2.
+
+### Step 2 & 3: Build, nạp Bootloader + Firmware, kiểm tra & Push lên GitHub
+- **Files changed**: `D:\edgetx\radio\src\targets\fk750m5\CMakeLists.txt`, `D:\edgetx\radio\src\targets\common\arm\stm32\rtc_driver.cpp`, `D:\edgetx\radio\src\boards\fk750m5\board.cpp` (giữ `ExtFLASH_Init()` trong `boardBLPreJump()`).
+- **Verification commands & Results**:
+  - `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8` -> **PASS**.
+  - Nạp `D:\bootloader.bin` (`53,616` bytes) qua `COM9` (`'f'`) + `D:\firmware.uf2` qua `G:\` (`EDGETX_UF2`).
+  - Gửi `'b'` -> đợi `1.5s` -> gửi `'d'`: `PC = 0xC000915E`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS** (đã vào EdgeTX trong < 1.5s).

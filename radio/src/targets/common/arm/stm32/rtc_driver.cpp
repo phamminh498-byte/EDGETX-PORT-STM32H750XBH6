@@ -193,6 +193,17 @@ void rtcInit()
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) == HAL_OK) {
     __HAL_RCC_RTC_CLKPRESCALER(RCC_RTCCLKSOURCE_LSE);
     __HAL_RCC_RTC_CONFIG(RCC_RTCCLKSOURCE_LSE);
+  } else {
+    // Fallback to internal 32 kHz LSI if LSE crystal is absent or fails to start
+    RCC_OscInitTypeDef LSI_Init = {};
+    LSI_Init.OscillatorType = RCC_OSCILLATORTYPE_LSI;
+#if !defined(STM32H7RS) && !defined(STM32H5)
+    LSI_Init.PLL.PLLState   = RCC_PLL_NONE;
+#endif
+    LSI_Init.LSIState       = RCC_LSI_ON;
+    if (HAL_RCC_OscConfig(&LSI_Init) == HAL_OK) {
+      __HAL_RCC_RTC_CONFIG(RCC_RTCCLKSOURCE_LSI);
+    }
   }
 
   __HAL_RCC_RTC_ENABLE();
