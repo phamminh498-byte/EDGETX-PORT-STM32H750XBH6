@@ -1,24 +1,21 @@
-# Finish Summary: Sửa lỗi gọi lặp `ExtFLASH_Init()` gây treo `5,000 ms` trong Bootloader khi Reset cứng
+# Finish Report — Hiệu ứng Zoom mở/đóng trang mượt kiểu iOS (Mục 1)
 
-## 1. Review Pass (Blocker / Major / Minor / Nit)
-- **Blocker**: Không có.
-- **Major**: Không có. Đã chứng minh qua đo thực tế (`BL:5112 ms SP:161 ms`) và khắc phục triệt để việc `boardBLPreJump()` gọi lặp `ExtFLASH_Init()` khi `QUADSPI` đã được `boardBLStartCondition()` đưa vào Memory-Mapped Mode.
-- **Minor**: Không có.
-- **Nit**: Không có.
+## 1. Summary of Changes
+- **`radio/src/gui/colorlcd/libui/modal_window.cpp`:**
+  - `animatePageZoomOpen()`: bỏ `lv_obj_set_style_radius` mỗi frame, dùng `lv_anim_set_delay(&a, 1)` để animation bắt đầu sau khi subclass đã tạo xong widget con và gọi `enableRefresh()`, phóng từ `280x160 -> 480x272` trong `200ms` (`lv_anim_path_ease_out`), và gọi `lv_obj_invalidate(target)` khi hoàn tất.
+  - `animatePageZoomClose()`: thu từ `480x272 -> 240x136` trong `150ms` (`lv_anim_path_ease_in`), giữ guard `LV_OBJ_FLAG_USER_1` tránh đóng trùng, rồi gọi `closeWindow()`.
 
----
+## 2. Verification
+- **Build:** `cmake --build D:\edgetx\build --target firmware -j` -> exited with code `0` (`Total blocks: 5537`, `Total size: 1417328`).
+- **Flash & SWD (`COM9` `'d'`):**
+  - `DP-IDCODE = 0x6BA02477`
+  - `PC = 0xC003A178 | LR = 0xC0129CE0`
+  - `SP = 0x200089D8 | xPSR = 0x81000000`
+  - `CFSR = 0x00000000 | HFSR = 0x00000000`
+- **Manual Hardware Check:** Kiểm tra trực tiếp trên LCD FK750M5 khi mở/đóng `Model Setup`, `Radio Setup`, `Manage Models`, `Tools` (nội dung hiển thị ngay lập tức, không còn bị che/lệch).
 
-## 2. Verification Commands & Results
-1. **Build Bootloader & Firmware**:
-   ```powershell
-   cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8
-   ```
-   - **Kết quả**: `exit code 0` (`D:\bootloader.bin`, `D:\firmware.uf2`).
-2. **Nạp `D:\bootloader.bin` & `D:\firmware.uf2` & Kiểm tra CPU (`COM9` `'d'`)**:
-   - **Kết quả**: `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.
-
----
-
-## 3. Summary of Changes
-- **[board.cpp](file:///D:/edgetx/radio/src/boards/fk750m5/board.cpp)**: Trong `boardBLPreJump()`, chỉ gọi `ExtFLASH_Init()` khi `(QUADSPI->CCR & QUADSPI_CCR_FMODE) != QUADSPI_CCR_FMODE`, loại bỏ 5 giây timeout `HAL_QSPI_Init()`.
-- **[edgetx.cpp](file:///D:/edgetx/radio/src/edgetx.cpp)** & **[startup_shutdown.cpp](file:///D:/edgetx/radio/src/gui/colorlcd/startup_shutdown.cpp)**: Dọn sạch code đo tạm `BL/SP`.
+## 3. Code Review Pass
+- **Blocker:** None.
+- **Major:** None.
+- **Minor:** `setPageZoomOpenProgress` và `setPageZoomCloseProgress` tách làm 2 hàm nhỏ có cấu trúc tương tự; có thể gộp thành 1 helper chung nếu muốn tinh gọn thêm.
+- **Nit:** None.

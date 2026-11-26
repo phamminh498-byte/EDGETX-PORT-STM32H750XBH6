@@ -55,12 +55,37 @@ Button::Button(Window* parent, const rect_t& rect,
 
 //-----------------------------------------------------------------------------
 
+static void buttonBounceY(void* o, int32_t v)
+{
+  lv_obj_set_style_translate_y((lv_obj_t*)o, (lv_coord_t)v, LV_PART_MAIN);
+}
+
 ButtonBase::ButtonBase(Window* parent, const rect_t& rect,
                        std::function<uint8_t(void)> pressHandler,
                        LvglCreate objConstruct) :
     FormField(parent, rect, objConstruct ? objConstruct : lv_btn_create),
     pressHandler(std::move(pressHandler))
 {
+  lv_obj_add_event_cb(
+      lvobj,
+      [](lv_event_t* e) {
+        auto obj = lv_event_get_target(e);
+        auto code = lv_event_get_code(e);
+        if (code == LV_EVENT_PRESSED) {
+          lv_anim_del(obj, buttonBounceY);
+          lv_obj_set_style_translate_y(obj, 2, LV_PART_MAIN);
+        } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+          lv_anim_t a;
+          lv_anim_init(&a);
+          lv_anim_set_var(&a, obj);
+          lv_anim_set_exec_cb(&a, buttonBounceY);
+          lv_anim_set_values(&a, 2, 0);
+          lv_anim_set_time(&a, 120);
+          lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
+          lv_anim_start(&a);
+        }
+      },
+      LV_EVENT_ALL, nullptr);
 }
 
 void ButtonBase::check(bool checked)

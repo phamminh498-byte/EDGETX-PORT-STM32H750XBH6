@@ -51,6 +51,7 @@ class QuickMenuGroup : public Window
   void setCurrent(ButtonBase* b);
   void setCurrent(int b) { setCurrent(btns[b]); }
   void doLayout(int cols);
+  void playCascadeAnim();
   void nextEntry();
   void prevEntry();
   ButtonBase* getFocusedButton();

@@ -81,6 +81,10 @@ class QuickMenu : public NavWindow
   QuickMenuGroup* getTopMenu() const { return mainMenu; }
 
   static void openQuickMenu();
+  static bool isVisibleNow();
+  static void startDragOpen();
+  static void setDragOffset(coord_t ty);
+  static void finishDrag(bool keepOpen);
 
   static void shutdownQuickMenu();
   static void openPage(QMPage page);

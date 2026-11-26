@@ -23,6 +23,7 @@
 
 #include "edgetx.h"
 #include "mainwindow.h"
+#include "modal_window.h"
 #include "model_select.h"
 #include "quick_menu.h"
 #include "radio_tools.h"
@@ -38,6 +39,9 @@ static void saveViewId(unsigned view)
     TRACE("save view #%d", view);
     g_model.view = view;
     storageDirty(EE_MODEL);
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Screen %u", view + 1);
+    showDynamicToast(buf);
   }
 }
 
@@ -77,6 +81,8 @@ static void tile_view_scroll_end(lv_event_t* e)
   }
 }
 
+static bool s_suppressMainClick = false;
+
 ViewMain* ViewMain::_instance = nullptr;
 
 ViewMain* ViewMain::instance()
@@ -107,7 +113,70 @@ ViewMain::ViewMain() :
   topbar = new TopBar(this);
   headerIcon = new HeaderIcon(this, ICON_EDGETX, [=]() { QuickMenu::openQuickMenu(); });
 
+  struct DragTracker {
+    bool wasPressed = false;
+    bool dragOpen = false;
+    bool dragClose = false;
+    coord_t startY = 0;
+    coord_t lastDy = 0;
+  };
+  static DragTracker s_drag;
+  lv_timer_t* dragTimer = lv_timer_create(
+      [](lv_timer_t* t) {
+        auto vm = (ViewMain*)t->user_data;
+        if (!vm || vm->deleted()) return;
+        lv_indev_t* ptr = lv_indev_get_next(nullptr);
+        while (ptr && lv_indev_get_type(ptr) != LV_INDEV_TYPE_POINTER)
+          ptr = lv_indev_get_next(ptr);
+        if (!ptr) return;
+
+        bool pressed = (ptr->proc.state == LV_INDEV_STATE_PRESSED);
+        lv_point_t pt;
+        lv_indev_get_point(ptr, &pt);
+
+        if (pressed) {
+          if (!s_drag.wasPressed) {
+            s_drag.wasPressed = true;
+            s_drag.startY = pt.y;
+            s_drag.lastDy = 0;
+            s_drag.dragOpen = false;
+            s_drag.dragClose = false;
+            s_suppressMainClick = false;
+          } else {
+            coord_t dy = pt.y - s_drag.startY;
+            s_drag.lastDy = dy;
+            if (dy > 12 || dy < -12) s_suppressMainClick = true;
+            if (!s_drag.dragOpen && !s_drag.dragClose) {
+              if (!QuickMenu::isVisibleNow() && !lv_obj_has_flag(vm->getLvObj(), LV_OBJ_FLAG_HIDDEN) && s_drag.startY < 55 && dy > 12) {
+                s_drag.dragOpen = true;
+                lv_indev_wait_release(ptr);
+                QuickMenu::startDragOpen();
+              } else if (QuickMenu::isVisibleNow() && dy < -12) {
+                s_drag.dragClose = true;
+                lv_indev_wait_release(ptr);
+              }
+            }
+            if (s_drag.dragOpen) {
+              QuickMenu::setDragOffset(-QuickMenu::QM_H + dy);
+            } else if (s_drag.dragClose) {
+              QuickMenu::setDragOffset(dy);
+            }
+          }
+        } else if (s_drag.wasPressed) {
+          if (s_drag.dragOpen) {
+            QuickMenu::finishDrag(s_drag.lastDy >= 65);
+          } else if (s_drag.dragClose) {
+            QuickMenu::finishDrag(s_drag.lastDy > -55);
+          }
+          s_drag.wasPressed = false;
+          s_drag.dragOpen = false;
+          s_drag.dragClose = false;
+        }
+      },
+      16, this);
+
   onClosing([=]() {
+    if (dragTimer) lv_timer_del(dragTimer);
     _instance = nullptr;
   });
 }
@@ -278,7 +347,14 @@ void ViewMain::onPressPGDN()
 }
 #endif
 
-void ViewMain::onClicked() { QuickMenu::openQuickMenu(); }
+void ViewMain::onClicked()
+{
+  if (s_suppressMainClick) {
+    s_suppressMainClick = false;
+    return;
+  }
+  QuickMenu::openQuickMenu();
+}
 
 void ViewMain::onCancel()
 {

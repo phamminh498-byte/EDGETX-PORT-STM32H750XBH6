@@ -379,3 +379,251 @@
 - **Verification commands & Results**:
   - `cmake --build D:\edgetx\build\fk750m5 --target bootloader firmware -j8` -> **PASS**.
   - Nạp `D:\bootloader.bin` qua `COM9` (`'f'`) + `D:\firmware.uf2` qua `G:\` (`EDGETX_UF2`) -> `PC = 0xC000DE50`, `VTOR = 0x20000000`, `CFSR = 0x00000000`, `HFSR = 0x00000000` -> **PASS**.
+
+### Step 1: RP2040 Fixed 0x75 I2C Slave
+- **Files changed:** `D:\rp2040_i2c_emulator\src\main.cpp`, `D:\edgetx\rp2040_i2c_emulator\src\main.cpp`
+- **What changed:**
+  - Removed `STOP_DET` address rotation (`0x75 -> 0x74 -> 0x18`) in `i2c0_irq_handler()` and locked `i2c0` to `0x75` (`I2C_ADDR_EXP2`).
+  - Added `REG_FS_INPUT_PORT0` (`0x10`) on `0x75` to return `chip74.input` (`SW1..SW6`, `GP16..GP21`), while `REG_INPUT_PORT0` (`0x00`) continues to return `chip75.input` (`SA..SF`, `GP6..GP15`).
+- **Verification:** `pio.exe run -d D:\rp2040_i2c_emulator`
+- **Result:** PASS (`[SUCCESS] Took 6.99 seconds`)
+
+### Step 2: EdgeTX `fk750m5` Unified `0x75` I2C Read
+- **Files changed:** `D:\edgetx\radio\src\boards\fk750m5\bsp_io.cpp`
+- **What changed:**
+  - Updated `_read_io_expander()` to accept a register address (`reg`) and read via `i2c_read(IO_EXPANDER_I2C_BUS, addr, reg, 1, ...)`.
+  - Updated `bsp_io_init()` and `_poll_switches()` to read `_io_switches` from `0x75` reg `0x00` and `_io_fs_switches` from `0x75` reg `0x10` (`RP2040_FS_INPUT_REG`).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j`
+- **Result:** PASS (`Total blocks: 5527`, `Total size: 1414784`)
+
+### Step 3: Flash & Verify on Hardware
+- **Actions:**
+  - Flashed `D:\rp2040_i2c_emulator\.pio\build\pico\firmware.uf2` to RP2040 (`H:\firmware.uf2` via `RPI-RP2`).
+  - Triggered UF2 bootloader on STM32H750 (`'z'` via `COM9`) and flashed `D:\firmware.uf2` to `G:\firmware.uf2` (`EDGETX_UF2`).
+- **Verification:** `COM9` SWD dump (`'d'`) and status (`'s'`)
+- **Result:** PASS (`PC = 0xC000DB80`, `CFSR = 0x00000000`, `HFSR = 0x00000000`, `EdgeTX_ON(PH12): 1`, `SW(0x75): 0xFFFF`, `FS(0x74): 0xFFFF`)
+
+### GP27 Hardware Bootloader Button
+- **Files changed:** `D:\rp2040_i2c_emulator\src\main.cpp`, `D:\edgetx\rp2040_i2c_emulator\src\main.cpp`
+- **What changed:**
+  - Defined `PIN_BOOTLOADER_BTN` (`GP27`) and initialized it with `INPUT_PULLUP` in `setup()`.
+  - Added 50ms debounced edge-triggered detection in `core1_entry()` to call `swd.reset_stm32()` when `GP27` is pulled to `GND`.
+- **Verification:** `pio.exe run -d D:\rp2040_i2c_emulator`, flashed `H:\firmware.uf2`, and queried `'s'` on `COM9`.
+- **Result:** PASS (`[SUCCESS] Took 3.68 seconds`, `COPIED_TO_H:\firmware.uf2`, `[STATUS] EdgeTX_ON(PH12): 1`)
+
+### GP27 Bootloader/Firmware Toggle
+- **Files changed:** `D:\rp2040_i2c_emulator\src\main.cpp`, `D:\edgetx\rp2040_i2c_emulator\src\main.cpp`
+- **What changed:**
+  - Updated `GP27` press handler in `core1_entry()` to check `digitalRead(PIN_FROM_EDGETX_ON) == HIGH`: calls `swd.reset_stm32()` when EdgeTX is running, and `swd.boot_into_firmware()` when in UF2 Bootloader.
+- **Verification:** `pio.exe run -d D:\rp2040_i2c_emulator`, flashed `H:\firmware.uf2`, queried `'s'` on `COM9`.
+- **Result:** PASS (`[SUCCESS] Took 2.20 seconds`, `COPIED_TO_H:\firmware.uf2`)
+
+### Step 1: Verify EdgeTX ColorLCD Lua APIs
+- **Files checked:** `D:\edgetx\radio\src\lua\api_colorlcd.cpp`, `api_filesystem.cpp`, `api_general.cpp`
+- **Findings:** Confirmed `Bitmap.open`, `lcd.drawBitmap`, `lcd.drawFilledTriangle`, `lcd.drawCircle`, `lcd.drawFilledCircle`, `lcd.drawLine`, `lcd.drawFilledRectangle`, `lcd.drawText`, `lcd.setColor`, `CUSTOM_COLOR`, `fstat`, `getValue`.
+- **Result:** PASS
+
+### Step 2: Create Lua Map Widget (`MapView`)
+- **Files created:** `D:\edgetx\sd_card_map\WIDGETS\MapView\main.lua`
+- **What changed:**
+  - Implemented Web Mercator slippy-map projection, bounded 12-tile `Bitmap` cache, grid fallback when tiles are absent, aircraft heading triangle, Home marker, 40-point flight trail, touch `[+]/[-]` zoom buttons, telemetry HUD, and Demo GPS mode.
+- **Verification:** Pending final check
+- **Result:** Created
+
+### Step 3 & 4: Offline Tile Downloader & Verification
+- **Files created:** `D:\edgetx\tools\download_map_tiles.py`
+- **What changed:**
+  - Created Python standard-library CLI tool (`--lat`, `--lon`, `--radius-km`, `--zooms`, `--out`) to fetch 256x256 PNG tiles into `/SCRIPTS/MAPS/<z>/<x>/<y>.png`.
+- **Verification:**
+  - `python.exe -m py_compile D:\edgetx\tools\download_map_tiles.py` -> **PASS** (`PY_COMPILE_OK`)
+  - Tile coordinate math run (`--lat 10.7769 --lon 106.7009 --radius-km 0.3 --zooms 16`) -> computed `Zoom 16: x=52191..52192, y=30793..30794 (4 tiles)` (network unreachable in sandbox as expected).
+
+### Google Hybrid Tile Source Update
+- **Files changed:** `D:\edgetx\tools\download_map_tiles.py`
+- **What changed:**
+  - Added `--source` (`google` default using `mt1.google.com/vt/lyrs=y`, `osm` optional).
+- **Verification:** `python.exe -m py_compile D:\edgetx\tools\download_map_tiles.py`
+- **Result:** PASS (`PY_COMPILE_OK`)
+
+### Zoom Button Size & Touch Fix
+- **Files changed:** `D:\edgetx\sd_card_map\WIDGETS\MapView\main.lua`
+- **What changed:**
+  - Enlarged `[+]` and `[-]` buttons to `44x36` px with borders and `MIDSIZE` labels.
+  - Handled `EVT_TOUCH_TAP`, `EVT_TOUCH_FIRST` (250ms debounce via `lastZoomTime`), and `EVT_VIRTUAL_NEXT` / `EVT_VIRTUAL_PREV` / `KEY_PAGEUP` / `KEY_PAGEDN` in `handleTouch()`.
+- **Verification:** Verified `lcd.drawRectangle(x, y, w, h, flags)` in `api_colorlcd.cpp` and touch routing in `lua_widget.cpp`.
+- **Result:** PASS
+
+### Exit Full Screen [X] Button
+- **Files changed:** `D:\edgetx\sd_card_map\WIDGETS\MapView\main.lua`
+- **What changed:**
+  - Added `isFullScreen(widget)` helper (`lvgl.isFullScreen()` or zone >= `LCD_W x LCD_H`).
+  - Added `44x36` px `[X]` button at top-left in Full Screen mode and `EVT_VIRTUAL_EXIT` handler calling `lcd.exitFullScreen()`.
+- **Verification:** Confirmed `lcd.exitFullScreen` & `lvgl.isFullScreen` in `api_colorlcd.cpp` / `api_colorlcd_lvgl.cpp`.
+- **Result:** PASS
+
+### Compact CPU% & RAM% Badge
+- **Files changed:** `D:\edgetx\sd_card_map\WIDGETS\MapView\main.lua`
+- **What changed:**
+  - Added compact `CPU:xx% RAM:xx%` badge (`SMLSIZE`, green text on dark background) at top-left (`zx + 6` in Dashboard, `zx + 56` beside `[X]` in Full Screen).
+- **Verification:** Confirmed `lvgl.getPerf` in `api_colorlcd_lvgl.cpp:628`.
+- **Result:** PASS
+
+### Step 1: Verify EdgeTX 3.0 LVGL Lua Bindings
+- **Files checked:** `D:\edgetx\radio\src\lua\lua_lvgl_widget.cpp`, `api_colorlcd_lvgl.cpp`
+- **Findings:** Verified `textEdit` (`value`, `length`, `set`), `choice` (`values`, `get`, `set`, 1-based index), `page` (`title`, `subtitle`, `back`, `children`), `setting`, `toggle`, `button`, `label`.
+- **Result:** PASS
+
+### Step 2 & 3: Create `MapWiFi.lua` LVGL Tool
+- **Files created:** `D:\edgetx\sd_card_map\SCRIPTS\TOOLS\MapWiFi.lua`
+- **What changed:**
+  - Built native EdgeTX 3.0 LVGL Settings UI (`useLvgl = true`) with `page`, `box` (`flexFlow`, `flexPad`), `button` (`Scan WiFi`, `Connect`, `Disconnect`), `choice` (WiFi list), `textEdit` (`Custom SSID`, `Password` with virtual keyboard), and `toggle` (`Auto Download Map`, `Pause ESP-NOW on DL`).
+  - Added AUX UART protocol (`SCAN`, `CONN:<ssid>\t<pass>`, `DISC`, `STAT`, `CFG:...`) plus automatic 1.5s Demo fallback when ESP32 is not wired yet.
+- **Verification:** Verified `flexFlow`, `flexPad`, `lvgl.FLOW_COLUMN`, `lvgl.FLOW_ROW` in `api_colorlcd_lvgl.cpp` and `lua_lvgl_widget.cpp`.
+- **Result:** PASS
+
+### Modal Scan / Spinner / Password Flow in `MapWiFi.lua`
+- **Files changed:** `D:\edgetx\sd_card_map\SCRIPTS\TOOLS\MapWiFi.lua`
+- **What changed:**
+  - Removed permanent `Custom SSID` / `Password` rows from main screen.
+  - Added modal overlay with `[X]` close button, animated `arc` spinner (`scanning` and `connecting`), clickable WiFi list, `textEdit` password prompt auto-connecting on Enter, and `"Ket noi thanh cong!"` result screen.
+- **Verification:** Verified `arc` (`startAngle`, `endAngle`, `radius`, `thickness`), `rectangle` (`filled`, `thickness`), `box` (`flexFlow`, `flexPad`) in `lua_lvgl_widget.cpp`.
+- **Result:** PASS
+
+### ESP-NOW Scan RX & Radio Settings in `MapWiFi.lua`
+- **Files changed:** `D:\edgetx\sd_card_map\SCRIPTS\TOOLS\MapWiFi.lua`
+- **What changed:**
+  - Added `Scan RX` & `Unbind RX` buttons, plus `Packet Rate`, `TX Power`, `RF Channel` choices.
+  - Added modal states `scanning_rx`, `list_rx`, `connecting_rx`, `success_rx`, `fail_rx` with `[X]` close button, `arc` spinner, and Demo fallback.
+  - Kept all callbacks (`press`, `set`, `back`) strictly deferred to `run()` via `needsRebuild` / `pendingConnect` / `pendingPair`.
+- **Verification:** Confirmed zero direct `buildUI()`/`lvgl.clear()` calls inside LVGL callbacks.
+- **Result:** PASS
+
+### YD-RP2040 GP23 WS2812 RGB Status LED
+- **Files changed:** `D:\rp2040_i2c_emulator\src\main.cpp`, `D:\edgetx\rp2040_i2c_emulator\src\main.cpp`
+- **What changed:**
+  - Added zero-dependency 133MHz WS2812 driver on `PIN_RGB_LED` (`GP23`).
+  - Added `lastI2cActivityMs` tracking in `i2c0_irq_handler()` and `update_rgb_status()` in `loop()`: Yellow (Powering on), Green (EdgeTX connected), Blue (UF2 Bootloader), Red blink (Shutting down).
+- **Verification:** `pio.exe run -d D:\rp2040_i2c_emulator` -> PASS (`9.40s`), flashed `H:\firmware.uf2`, queried `COM9` `'s'` -> PASS.
+
+### LTDC Pixel Clock 9.0 MHz Test
+- **Files changed:** `D:\edgetx\radio\src\boards\fk750m5\system_clock.c`
+- **What changed:**
+  - Changed `PLL3` from `N=200, R=20` (`10.0 MHz`) to `N=216, R=24` (`9.0 MHz`, ST7282 typical).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5527` blocks, copied to `D:\firmware.uf2`). Triggered UF2 Bootloader via `COM9` `'z'`; waiting for FK750M5 USB connection to copy `D:\firmware.uf2`.
+
+### LTDC_PCPOLARITY_IIPC Test
+- **Files changed:** `D:\edgetx\radio\src\boards\fk750m5\lcd_driver_480.cpp`
+- **What changed:**
+  - Changed `hltdc.Init.PCPolarity` from `LTDC_PCPOLARITY_IPC` to `LTDC_PCPOLARITY_IIPC`.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5527` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### Revert to LTDC_PCPOLARITY_IPC (Keep 9.0 MHz)
+- **Files changed:** `D:\edgetx\radio\src\boards\fk750m5\lcd_driver_480.cpp`
+- **What changed:**
+  - Restored `hltdc.Init.PCPolarity = LTDC_PCPOLARITY_IPC;` after `IIPC` caused full-screen noise.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5527` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### Unlock 60 FPS UI Refresh
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\lv_conf.h`
+- **What changed:**
+  - Changed `LV_DISP_DEF_REFR_PERIOD` from `30` ms (~33 FPS) to `16` ms (~62.5 Hz, synced to 58 Hz ST7282 LTDC VSYNC).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5527` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### 60 FPS Popup Entrance Animation
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\libui\dialog.cpp`
+- **What changed:**
+  - Added `animatePopupOpen()` to `BaseDialog::BaseDialog()` using LVGL `lv_anim_t`: 180ms `translate_y` (`+24 -> 0`, `lv_anim_path_overshoot`) and 140ms backdrop fade-in (`0 -> LV_OPA_50`).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5528` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### Menu + Dialog Shared Popup Animation
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\libui\modal_window.h`, `modal_window.cpp`, `dialog.cpp`, `menu.cpp`
+- **What changed:**
+  - Extracted shared `animateModalPopupOpen(backdrop, content)` into `modal_window.cpp` (`translate_y: +40 -> 0`, `220ms` overshoot + backdrop `0 -> 50%`, `180ms`).
+  - Wired into both `BaseDialog` (`dialog.cpp`) and `MenuWindowContent` (`menu.cpp`).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5528` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### QuickMenu iPhone-Style Pull-Down Bounce Animation
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\quick_menu.cpp`
+- **What changed:**
+  - Added `animateQuickMenuOpen()` in `QuickMenu::openQM()`: 240ms `translate_y` (`-160 -> 0` with `lv_anim_path_overshoot`) + 180ms `bg_opa` (`0 -> LV_OPA_90`).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5528` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### Swipe Down to Open / Swipe Up to Close QuickMenu
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\mainview\view_main.cpp`, `quick_menu.cpp`
+- **What changed:**
+  - Added `LV_EVENT_GESTURE` (`LV_DIR_BOTTOM`) on `ViewMain` to trigger `QuickMenu::openQuickMenu()`.
+  - Added `LV_EVENT_GESTURE` (`LV_DIR_TOP`) on `QuickMenu` to animate `translate_y: 0 -> -160` + fade-out and close cleanly on completion.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5530` blocks), flashed `G:\firmware.uf2`, verified via `COM9` `'d'` -> PASS.
+
+### Real-Time Finger-Tracking QuickMenu Drag
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\quick_menu.h`, `quick_menu.cpp`, `D:\edgetx\radio\src\gui\colorlcd\mainview\view_main.cpp`
+- **What changed:**
+  - Replaced `LV_EVENT_GESTURE` with a 16ms `lv_timer_t` reading `LV_INDEV_TYPE_POINTER` raw `pt.y`.
+  - Dragging down from top (`startY < 55`, `dy > 12`) opens `QuickMenu` and tracks `translate_y` + `bg_opa` pixel-by-pixel; releasing snaps open (`dy >= 65`) or closed.
+  - Dragging up (`dy < -12`) when `QuickMenu` is open tracks `translate_y` live; releasing snaps closed (`dy <= -55`) or bounces back open.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5531` blocks), flashed `G:\firmware.uf2`.
+
+### Suppress Accidental ViewMain::onClicked() on Vertical Swipe
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\mainview\view_main.cpp`
+- **What changed:**
+  - Added file-scope `s_suppressMainClick` set whenever `|dy| > 12`, preventing `ViewMain::onClicked()` from opening `QuickMenu` when swiping upward from the bottom.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5532` blocks), flashed `G:\firmware.uf2`.
+
+### QuickMenu Icon Staggered Cascade Animation
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\quick_menu_group.cpp`
+- **What changed:**
+  - Added staggered `25ms * n` delayed `lv_anim_t` (`translate_y: +20 -> 0` over `200ms` with `lv_anim_path_overshoot`) to each visible icon in `QuickMenuGroup::doLayout()`.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5532` blocks), flashed `G:\firmware.uf2`.
+
+### Fix Icon Top Clipping & Replay Cascade on Tab Switch
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\quick_menu_group.h`, `quick_menu_group.cpp`, `quick_menu.cpp`
+- **What changed:**
+  - Extracted `QuickMenuGroup::playCascadeAnim()` using `lv_anim_path_ease_out` (`translate_y: +12 -> 0`, `opa: 0 -> 255`) so `translate_y` never goes negative/clips top icons.
+  - Called `subMenu->playCascadeAnim()` in `QuickSubMenu` focus handler so switching tabs replays the cascade every time.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5533` blocks), flashed `G:\firmware.uf2`.
+
+### Fix Drag Clipping via lv_obj_set_y
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\quick_menu.cpp`, `quick_menu_group.cpp`
+- **What changed:**
+  - Switched `QuickMenu` drag/open/close positioning from `translate_y` to `lv_obj_set_y(QM_Y + ty)` so LVGL updates real clip/invalidate bounds for all child icons.
+  - Kept `doLayout()` icons un-offset during drag (`playCascadeAnim()` triggers on tab switch).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5533` blocks), flashed `G:\firmware.uf2`.
+
+### PageGroup App Open/Close & Tab Switch Animations
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\pagegroup.cpp`
+- **What changed:**
+  - Open animation (`PageGroupBase::PageGroupBase`): slides up `70 -> 0` over `200ms` (`ease_out`).
+  - Tab switch animation (`PageGroupBase::setCurrentTab`): slides `body` `28 -> 0` over `140ms` (`ease_out`).
+  - Close animation (`PageGroupBase::onCancel`): guarded with `LV_OBJ_FLAG_USER_1`, slides down `0 -> 70` over `150ms` (`ease_in`) before `closeWindow()`.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5534` blocks), flashed `G:\firmware.uf2`.
+
+### Spring-Bounce PageGroup Open Effect
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\pagegroup.cpp`
+- **What changed:**
+  - Changed `PageGroupBase` open animation to `y: 140 -> 0` over `260ms` with `lv_anim_path_overshoot`.
+  - Added header icon (`hdrIcon`) secondary spring bounce (`translate_y: 16 -> 0`, `300ms`, `60ms` delay, `lv_anim_path_overshoot`).
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5534` blocks), flashed `G:\firmware.uf2`.
+
+### Zoom-Out App Open & Shrink-In Close (`PageGroupBase`)
+- **Files changed:** `D:\edgetx\radio\src\gui\colorlcd\setup_menus\pagegroup.cpp`
+- **What changed:**
+  - Added `setPageZoomProgress()` interpolating `{168, 96, 144, 80}` (`radius = 16`) <-> `{0, 0, LCD_W, LCD_H}` (`radius = 0`).
+  - Open animates `0 -> 256` (`220ms`, `ease_out`); Close animates `256 -> 0` (`160ms`, `ease_in`) before `closeWindow()`.
+- **Verification:** `cmake --build D:\edgetx\build --target firmware -j` -> PASS (`5534` blocks), flashed `G:\firmware.uf2`.
+
+## Execution Log — Full 60 FPS UI Polish Suite (2026-11-26)
+- **Step 1:** Inspected `Page::onCancel()` in `radio/src/gui/colorlcd/libui/page.cpp` and screen-switching paths (`saveViewId`, `tile_view_scroll_end`, `nextMainView`, `previousMainView`, `setRequestedMainView`) in `radio/src/gui/colorlcd/mainview/view_main.cpp`.
+- **Step 2:** Exported `animatePageZoomOpen(lv_obj_t*)`, `animatePageZoomClose(lv_obj_t*, Window*)`, and `showDynamicToast(const char* text)` in `radio/src/gui/colorlcd/libui/modal_window.h` and implemented them in `radio/src/gui/colorlcd/libui/modal_window.cpp`.
+- **Step 3:** Unified `Page` (`page.cpp`) and `PageGroupBase` (`pagegroup.cpp`) to call `animatePageZoomOpen` on construction and `animatePageZoomClose` in `onCancel()`, removing the duplicate `setPageZoomProgress` helper from `pagegroup.cpp`.
+- **Step 4:** Added tactile press/spring-back bounce (`+2px` -> `0px`, `120ms`, `lv_anim_path_overshoot`) to `ButtonBase` in `button.cpp`; updated `anim_fast` from `120` to `180` ms in `toggleswitch.cpp`; added `showDynamicToast("Screen N")` in `saveViewId()` inside `view_main.cpp`.
+- **Step 5:** Built `cmake --build D:\edgetx\build --target firmware -j` (exit code 0, `Total blocks: 5536`, `Total size: 1417184`). Triggered UF2 via `COM9` `'z'`, copied `D:\firmware.uf2` to `G:\firmware.uf2`, waited 10s, and probed SWD `'d'` on `COM9`: `DP-IDCODE = 0x6BA02477`, `PC = 0xC000DB3E`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.
+
+## Execution Log — Option A: 60 FPS Slide-Up Page Animation (2026-11-26)
+- **Step 1:** Replaced `setPageZoomProgress` (`lv_obj_set_size` + `lv_obj_set_style_radius`) in `radio/src/gui/colorlcd/libui/modal_window.cpp` with `objSetY` (`lv_obj_set_y`) sliding `LCD_H -> 0` (`240ms`, `lv_anim_path_ease_out`) on open and `lv_obj_get_y(obj) -> LCD_H` (`180ms`, `lv_anim_path_ease_in`) on close.
+- **Step 2:** Built `cmake --build D:\edgetx\build --target firmware -j` (exit code 0, `Total blocks: 5536`, `Total size: 1417136`) and copied `firmware.uf2` to `D:\firmware.uf2`.
+- **Step 3:** Flashed `G:\firmware.uf2` via `COM9` `'z'`, waited 10s, probed `COM9` `'d'`: `DP-IDCODE = 0x6BA02477`, `PC = 0xC000DB40`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.
+
+## Execution Log — Smooth iOS-Style Page Zoom (2026-11-26)
+- **Step 1:** Updated `animatePageZoomOpen` & `animatePageZoomClose` in `radio/src/gui/colorlcd/libui/modal_window.cpp`: removed per-frame `lv_obj_set_style_radius`, added `lv_anim_set_delay(&a, 1)` + `lv_obj_invalidate(target)` on completion, and tuned zoom range (`280x160 -> 480x272` in `200ms` open; `480x272 -> 240x136` in `150ms` close).
+- **Step 2:** Built `cmake --build D:\edgetx\build --target firmware -j` (exit code 0, `Total blocks: 5537`, `Total size: 1417328`) and copied `firmware.uf2` to `D:\firmware.uf2`.
+- **Step 3:** Flashed `G:\firmware.uf2` via `COM9` `'z'`, waited 10s, probed `COM9` `'d'`: `DP-IDCODE = 0x6BA02477`, `PC = 0xC003A178`, `CFSR = 0x00000000`, `HFSR = 0x00000000`.

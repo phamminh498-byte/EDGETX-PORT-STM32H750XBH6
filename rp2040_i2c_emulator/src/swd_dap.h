@@ -413,6 +413,27 @@ public:
     Serial.println(F("[SWD] STM32 rebooting into Firmware (0xCAFEDEAD)!"));
   }
 
+  void toggle_bootloader() {
+    if (!connect_and_enable_ahb_ap(0)) {
+      Serial.println(F("[SWD] FAILED to connect!"));
+      return;
+    }
+    write_mem32(0xE000EDFC, 0x01000000);
+    write_mem32(0xE000EDF0, 0xA05F0003);
+    delayMicroseconds(200);
+    uint32_t pc = 0;
+    read_core_reg(15, &pc);
+    bool in_bootloader = (pc < 0x10000000UL);
+    write_mem32(0x2001FFFC, in_bootloader ? 0xCAFEDEADUL : 0x55463200UL);
+    write_mem32(0xE000ED0C, 0x05FA0004);
+    delay(20);
+    if (connect_and_enable_ahb_ap(0)) {
+      write_mem32(0xE000EDF0, 0xA05F0001);
+    }
+    Serial.printf("[BTN] PC=0x%08X -> %s\r\n", (unsigned int)pc,
+                  in_bootloader ? "Exiting Bootloader -> EdgeTX" : "Entering UF2 Bootloader");
+  }
+
   bool wait_flash_not_busy(uint32_t timeout_ms = 5000) {
     uint32_t t0 = millis();
     while (millis() - t0 < timeout_ms) {

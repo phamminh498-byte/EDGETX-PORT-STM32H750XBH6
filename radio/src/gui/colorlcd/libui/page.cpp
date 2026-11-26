@@ -24,6 +24,7 @@
 #include "etx_lv_theme.h"
 #include "keyboard_base.h"
 #include "mainwindow.h"
+#include "modal_window.h"
 #include "pagegroup.h"
 #include "quick_menu.h"
 #include "theme_manager.h"
@@ -104,11 +105,13 @@ Page::Page(EdgeTxIcon icon, PaddingSize padding, bool pauseRefresh) :
       [=](uint32_t param) {
         onCancel();
       });
+
+  animatePageZoomOpen(lvobj);
 }
 
 void Page::onCancel()
 {
-  closeWindow();
+  animatePageZoomClose(lvobj, this);
 }
 
 void Page::enableRefresh()

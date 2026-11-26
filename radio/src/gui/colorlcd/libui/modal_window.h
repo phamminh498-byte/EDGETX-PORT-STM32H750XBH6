@@ -39,3 +39,8 @@ class ModalWindow : public Window
  protected:
   bool closeWhenClickOutside;
 };
+
+void animateModalPopupOpen(lv_obj_t* backdrop, lv_obj_t* content);
+void animatePageZoomOpen(lv_obj_t* obj);
+void animatePageZoomClose(lv_obj_t* obj, Window* win);
+void showDynamicToast(const char* text);

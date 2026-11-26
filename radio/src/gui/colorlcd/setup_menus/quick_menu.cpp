@@ -100,8 +100,10 @@ class QuickSubMenu
                               if (!subMenu) buildSubMenu();
                               quickMenu->getTopMenu()->setCurrent(menuButton);
                             }
-                            if (subMenu)
+                            if (subMenu) {
                               subMenu->show(focus);
+                              if (focus) subMenu->playCascadeAnim();
+                            }
                             if (!focus && quickMenu->getTopMenu())
                               quickMenu->getTopMenu()->setGroup();
                           }
@@ -228,6 +230,77 @@ class QuickSubMenu
 QuickMenu* QuickMenu::instance = nullptr;
 QMPage QuickMenu::curPage = QM_NONE;
 EdgeTxIcon QuickMenu::curIcon = EDGETX_ICONS_COUNT;
+static bool s_skipNextOpenAnim = false;
+
+bool QuickMenu::isVisibleNow()
+{
+  return instance && instance->isVisible();
+}
+
+void QuickMenu::startDragOpen()
+{
+  s_skipNextOpenAnim = true;
+  openQuickMenu();
+  s_skipNextOpenAnim = false;
+  if (instance) {
+    lv_anim_del(instance->getLvObj(), nullptr);
+    setDragOffset(-QM_H);
+  }
+}
+
+void QuickMenu::setDragOffset(coord_t ty)
+{
+  if (!instance) return;
+  if (ty > 0) ty = 0;
+  if (ty < -QM_H) ty = -QM_H;
+  lv_obj_t* obj = instance->getLvObj();
+  lv_obj_set_y(obj, QM_Y + ty);
+  int32_t opa = ((int32_t)(QM_H + ty) * LV_OPA_90) / QM_H;
+  if (opa < 0) opa = 0;
+  if (opa > LV_OPA_90) opa = LV_OPA_90;
+  lv_obj_set_style_bg_opa(obj, (lv_opa_t)opa, LV_PART_MAIN);
+}
+
+void QuickMenu::finishDrag(bool keepOpen)
+{
+  if (!instance) return;
+  lv_obj_t* obj = instance->getLvObj();
+  lv_anim_del(obj, nullptr);
+  coord_t curY = lv_obj_get_y(obj) - QM_Y;
+  lv_opa_t curOpa = lv_obj_get_style_bg_opa(obj, LV_PART_MAIN);
+
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, obj);
+  lv_anim_set_exec_cb(&a, [](void* o, int32_t v) {
+    lv_obj_set_style_bg_opa((lv_obj_t*)o, (lv_opa_t)v, LV_PART_MAIN);
+  });
+  lv_anim_set_values(&a, curOpa, keepOpen ? LV_OPA_90 : LV_OPA_TRANSP);
+  lv_anim_set_time(&a, 160);
+  lv_anim_start(&a);
+
+  lv_anim_t b;
+  lv_anim_init(&b);
+  lv_anim_set_var(&b, obj);
+  lv_anim_set_exec_cb(&b, [](void* o, int32_t v) {
+    lv_obj_set_y((lv_obj_t*)o, QM_Y + (lv_coord_t)v);
+  });
+  lv_anim_set_values(&b, curY, keepOpen ? 0 : -QM_H);
+  lv_anim_set_time(&b, keepOpen ? 200 : 160);
+  lv_anim_set_path_cb(&b, keepOpen ? lv_anim_path_ease_out : lv_anim_path_ease_in);
+  if (!keepOpen) {
+    lv_anim_set_user_data(&b, instance);
+    lv_anim_set_ready_cb(&b, [](lv_anim_t* anim) {
+      auto self = (QuickMenu*)lv_anim_get_user_data(anim);
+      if (self && !self->deleted()) {
+        lv_obj_set_y(self->getLvObj(), QM_Y);
+        lv_obj_set_style_bg_opa(self->getLvObj(), LV_OPA_90, LV_PART_MAIN);
+        self->onCancel();
+      }
+    });
+  }
+  lv_anim_start(&b);
+}
 
 void QuickMenu::openQuickMenu()
 {
@@ -298,6 +371,41 @@ QuickMenu::QuickMenu() :
   });
 }
 
+static void qmTranslateYCb(void* obj, int32_t v)
+{
+  lv_obj_set_y((lv_obj_t*)obj, QuickMenu::QM_Y + (lv_coord_t)v);
+}
+
+static void qmBgOpaCb(void* obj, int32_t v)
+{
+  lv_obj_set_style_bg_opa((lv_obj_t*)obj, (lv_opa_t)v, LV_PART_MAIN);
+}
+
+static void animateQuickMenuOpen(lv_obj_t* qmObj)
+{
+  if (!qmObj) return;
+  lv_obj_set_style_bg_opa(qmObj, LV_OPA_TRANSP, LV_PART_MAIN);
+  lv_obj_set_y(qmObj, QuickMenu::QM_Y - 160);
+
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, qmObj);
+  lv_anim_set_exec_cb(&a, qmBgOpaCb);
+  lv_anim_set_values(&a, LV_OPA_TRANSP, LV_OPA_90);
+  lv_anim_set_time(&a, 180);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_start(&a);
+
+  lv_anim_t b;
+  lv_anim_init(&b);
+  lv_anim_set_var(&b, qmObj);
+  lv_anim_set_exec_cb(&b, qmTranslateYCb);
+  lv_anim_set_values(&b, -160, 0);
+  lv_anim_set_time(&b, 220);
+  lv_anim_set_path_cb(&b, lv_anim_path_ease_out);
+  lv_anim_start(&b);
+}
+
 void QuickMenu::openQM(PageGroupBase* newPageGroup, QMPage newCurPage)
 {
   pushLayer();
@@ -324,6 +432,8 @@ void QuickMenu::openQM(PageGroupBase* newPageGroup, QMPage newCurPage)
 
   show();
   lv_obj_move_foreground(lvobj);
+  if (!s_skipNextOpenAnim)
+    animateQuickMenuOpen(lvobj);
   if (newPageGroup) {
     pageGroup = newPageGroup;
     curPage = newCurPage;

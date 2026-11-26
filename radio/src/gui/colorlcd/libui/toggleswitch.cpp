@@ -21,7 +21,7 @@
 #include "etx_lv_theme.h"
 
 // Animation
-LV_STYLE_CONST_SINGLE_INIT(anim_fast, LV_STYLE_ANIM_TIME, 120);
+LV_STYLE_CONST_SINGLE_INIT(anim_fast, LV_STYLE_ANIM_TIME, 180);
 
 // Toggle switch
 const lv_style_const_prop_t switch_knob_props[] = {

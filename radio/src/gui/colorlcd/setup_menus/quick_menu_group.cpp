@@ -236,10 +236,52 @@ void QuickMenuGroup::doLayout(int cols)
     if (((QuickMenuButton*)btns[i])->isVisible()) {
       coord_t x = (n % cols) * (QuickMenu::QM_BUTTON_WIDTH + QuickMenu::QM_HPAD);
       coord_t y = (n / cols) * (QuickMenu::QM_BUTTON_HEIGHT + QuickMenu::QM_VPAD);
-      lv_obj_set_pos(btns[i]->getLvObj(), x, y);
+      lv_obj_t* btnObj = btns[i]->getLvObj();
+      lv_obj_set_pos(btnObj, x, y);
+      lv_obj_set_style_translate_y(btnObj, 0, LV_PART_MAIN);
+      lv_obj_set_style_opa(btnObj, LV_OPA_COVER, LV_PART_MAIN);
       n += 1;
     }
     btns[i]->show();
+  }
+}
+
+void QuickMenuGroup::playCascadeAnim()
+{
+  int n = 0;
+  for (size_t i = 0; i < btns.size(); i += 1) {
+    if (((QuickMenuButton*)btns[i])->isVisible()) {
+      lv_obj_t* btnObj = btns[i]->getLvObj();
+      lv_anim_del(btnObj, nullptr);
+      lv_obj_set_style_translate_y(btnObj, 12, LV_PART_MAIN);
+      lv_obj_set_style_opa(btnObj, LV_OPA_TRANSP, LV_PART_MAIN);
+
+      lv_anim_t a;
+      lv_anim_init(&a);
+      lv_anim_set_var(&a, btnObj);
+      lv_anim_set_exec_cb(&a, [](void* o, int32_t v) {
+        lv_obj_set_style_translate_y((lv_obj_t*)o, (lv_coord_t)v, LV_PART_MAIN);
+      });
+      lv_anim_set_values(&a, 12, 0);
+      lv_anim_set_time(&a, 180);
+      lv_anim_set_delay(&a, (uint32_t)n * 22);
+      lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+      lv_anim_start(&a);
+
+      lv_anim_t b;
+      lv_anim_init(&b);
+      lv_anim_set_var(&b, btnObj);
+      lv_anim_set_exec_cb(&b, [](void* o, int32_t v) {
+        lv_obj_set_style_opa((lv_obj_t*)o, (lv_opa_t)v, LV_PART_MAIN);
+      });
+      lv_anim_set_values(&b, LV_OPA_TRANSP, LV_OPA_COVER);
+      lv_anim_set_time(&b, 160);
+      lv_anim_set_delay(&b, (uint32_t)n * 22);
+      lv_anim_set_path_cb(&b, lv_anim_path_ease_out);
+      lv_anim_start(&b);
+
+      n += 1;
+    }
   }
 }
 

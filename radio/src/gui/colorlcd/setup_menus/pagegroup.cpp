@@ -24,6 +24,7 @@
 #include "etx_lv_theme.h"
 #include "keyboard_base.h"
 #include "mainwindow.h"
+#include "modal_window.h"
 #include "model_select.h"
 #include "os/time.h"
 #include "radio_tools.h"
@@ -60,6 +61,21 @@ PageGroupHeaderBase::PageGroupHeaderBase(Window* parent, coord_t height, EdgeTxI
   etx_solid_bg(lvobj, COLOR_THEME_SECONDARY1_INDEX);
 
   hdrIcon = new HeaderIcon(this, icon);
+  if (hdrIcon) {
+    lv_obj_t* hi = hdrIcon->getLvObj();
+    lv_obj_set_style_translate_y(hi, 16, LV_PART_MAIN);
+    lv_anim_t ha;
+    lv_anim_init(&ha);
+    lv_anim_set_var(&ha, hi);
+    lv_anim_set_exec_cb(&ha, [](void* o, int32_t v) {
+      lv_obj_set_style_translate_y((lv_obj_t*)o, (lv_coord_t)v, LV_PART_MAIN);
+    });
+    lv_anim_set_values(&ha, 16, 0);
+    lv_anim_set_time(&ha, 300);
+    lv_anim_set_delay(&ha, 60);
+    lv_anim_set_path_cb(&ha, lv_anim_path_overshoot);
+    lv_anim_start(&ha);
+  }
 
   new HeaderBackIcon(this);
 
@@ -162,6 +178,8 @@ PageGroupBase::PageGroupBase(coord_t bodyY, EdgeTxIcon icon) :
         if (param)
           onCancel();
       });
+
+  animatePageZoomOpen(lvobj);
 }
 
 void PageGroupBase::checkEvents()
@@ -176,7 +194,8 @@ void PageGroupBase::checkEvents()
 
 void PageGroupBase::onCancel()
 {
-  closeWindow();
+  if (deleted()) return;
+  animatePageZoomClose(lvobj, this);
 }
 
 uint8_t PageGroupBase::tabCount() const
@@ -209,6 +228,7 @@ void PageGroupBase::setCurrentTab(unsigned index)
 
     lv_obj_enable_style_refresh(false);
 
+    bool hadTab = (currentTab != nullptr);
     body->clear();
     if (currentTab)
       currentTab->cleanup();
@@ -233,6 +253,22 @@ void PageGroupBase::setCurrentTab(unsigned index)
 
     lv_obj_enable_style_refresh(true);
     lv_obj_refresh_style(body->getLvObj(), LV_PART_ANY, LV_STYLE_PROP_ANY);
+
+    if (hadTab) {
+      lv_obj_t* bObj = body->getLvObj();
+      lv_anim_del(bObj, nullptr);
+      lv_obj_set_x(bObj, 28);
+      lv_anim_t ta;
+      lv_anim_init(&ta);
+      lv_anim_set_var(&ta, bObj);
+      lv_anim_set_exec_cb(&ta, [](void* o, int32_t v) {
+        lv_obj_set_x((lv_obj_t*)o, (lv_coord_t)v);
+      });
+      lv_anim_set_values(&ta, 28, 0);
+      lv_anim_set_time(&ta, 140);
+      lv_anim_set_path_cb(&ta, lv_anim_path_ease_out);
+      lv_anim_start(&ta);
+    }
 
 #if defined(DEBUG)
     end_ms = time_get_ms();

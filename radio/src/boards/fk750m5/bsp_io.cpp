@@ -73,7 +73,9 @@ static void _expanders_reset()
 static bool _exp1_online = false;
 static bool _exp2_online = false;
 
-static uint32_t _read_io_expander(bsp_io_expander* io, bool* online, uint8_t addr)
+static constexpr uint8_t RP2040_FS_INPUT_REG = 0x10;
+
+static uint32_t _read_io_expander(bsp_io_expander* io, bool* online, uint8_t addr, uint8_t reg)
 {
   if (!*online) {
     if (pca95xx_init(&io->exp, IO_EXPANDER_I2C_BUS, addr) == 0) {
@@ -84,8 +86,8 @@ static uint32_t _read_io_expander(bsp_io_expander* io, bool* online, uint8_t add
     }
   }
   uint16_t value = 0;
-  if (pca95xx_read(&io->exp, io->mask, &value) == 0) {
-    io->state = value;
+  if (i2c_read(IO_EXPANDER_I2C_BUS, addr, reg, 1, (uint8_t*)&value, sizeof(value)) == 0) {
+    io->state = value & io->mask;
   } else {
     *online = false;
     io->state = 0xFFFF;
@@ -109,8 +111,8 @@ static void _poll_switches(void *param1, uint32_t trigger_source)
   // Suspend hardware reads when required
   if (suspendI2CTasks) return;
 
-  _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR);
-  _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER1_I2C_ADDR);
+  _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR, 0x00);
+  _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER2_I2C_ADDR, RP2040_FS_INPUT_REG);
 }
 
 static void _io_int_handler()
@@ -148,14 +150,14 @@ int bsp_io_init()
     _expanders_reset();
   }
 
-  if (pca95xx_init(&_io_fs_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER1_I2C_ADDR) == 0) {
+  if (pca95xx_init(&_io_fs_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER2_I2C_ADDR) == 0) {
     _exp1_online = true;
-    _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER1_I2C_ADDR);
+    _read_io_expander(&_io_fs_switches, &_exp1_online, IO_EXPANDER2_I2C_ADDR, RP2040_FS_INPUT_REG);
   }
 
   if (pca95xx_init(&_io_switches.exp, IO_EXPANDER_I2C_BUS, IO_EXPANDER2_I2C_ADDR) == 0) {
     _exp2_online = true;
-    _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR);
+    _read_io_expander(&_io_switches, &_exp2_online, IO_EXPANDER2_I2C_ADDR, 0x00);
   }
 
 #if !defined(BOOT)

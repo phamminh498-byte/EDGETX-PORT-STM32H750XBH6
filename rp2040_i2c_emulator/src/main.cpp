@@ -37,6 +37,8 @@
 
 #define MAX_GAIN_PIN     22  // Điều khiển Gain MAX98357A (đổi từ GP2 sang GP22 để GP2 dùng cho SWCLK)
 #define MAX_SD_PIN       26  // Điều khiển Mute/Shutdown MAX98357A (đổi từ GP3 sang GP26 để GP3 dùng cho SWDIO)
+#define PIN_BOOTLOADER_BTN 27 // GP27: Kéo xuống GND để đưa STM32H750 vào UF2 Bootloader qua SWD
+#define PIN_RGB_LED      23  // GP23: Đèn RGB WS2812 trên bo YD-RP2040 (bản màu đen)
 
 // Power Management Pins (KÍCH DƯƠNG - ACTIVE HIGH)
 #define PIN_MOSFET_HOLD    0   // GP0: Xuất HIGH kích MOSFET dẫn điện, xuất LOW để ngắt
@@ -53,6 +55,7 @@
 #define REG_POLARITY_PORT1  0x05
 #define REG_CONFIG_PORT0    0x06
 #define REG_CONFIG_PORT1    0x07
+#define REG_FS_INPUT_PORT0  0x10  // Virtual register on 0x75 for SW1..SW6 (avoids I2C addr rotation)
 
 // Switch Pins on RP2040 (Gạt xuống GND khi bật)
 #define PIN_SW_SA_UP    6   // GP6  -> SA UP
@@ -132,6 +135,57 @@ static PowerState currentPwrState = PWR_NORMAL_RUNNING;
 static unsigned long btnPressStartTime = 0;
 static bool btnWasPressed = false;
 static unsigned long shutdownStartTime = 0;
+static volatile unsigned long lastI2cActivityMs = 0;
+
+// Gửi 1 LED WS2812B trên GP23 (không cần thư viện ngoài, chuẩn 133MHz RP2040)
+static void ws2812_set_rgb(uint8_t r, uint8_t g, uint8_t b) {
+  uint32_t grb = ((uint32_t)g << 16) | ((uint32_t)r << 8) | (uint32_t)b;
+  uint32_t mask = (1UL << PIN_RGB_LED);
+  noInterrupts();
+  for (int i = 23; i >= 0; i--) {
+    sio_hw->gpio_set = mask;
+    if (grb & (1UL << i)) {
+      // Bit 1: ~800ns HIGH, ~450ns LOW (@133MHz)
+      for (int n = 0; n < 26; n++) __asm volatile("nop");
+      sio_hw->gpio_clr = mask;
+      for (int n = 0; n < 12; n++) __asm volatile("nop");
+    } else {
+      // Bit 0: ~350ns HIGH, ~900ns LOW (@133MHz)
+      for (int n = 0; n < 10; n++) __asm volatile("nop");
+      sio_hw->gpio_clr = mask;
+      for (int n = 0; n < 28; n++) __asm volatile("nop");
+    }
+  }
+  interrupts();
+}
+
+static void update_rgb_status() {
+  static unsigned long lastUpdate = 0;
+  static uint8_t prevR = 255, prevG = 255, prevB = 255;
+  unsigned long now = millis();
+  if (now - lastUpdate < 80) return;
+  lastUpdate = now;
+
+  uint8_t r = 0, g = 0, b = 0;
+  if (currentPwrState == PWR_SHUTDOWN_REQUESTED || currentPwrState == PWR_KILL_POWER) {
+    // Báo sắp tắt nguồn: Nháy Đỏ nhanh
+    if ((now / 120) % 2 == 0) { r = 60; g = 0; b = 0; }
+  } else if (lastI2cActivityMs != 0 && (now - lastI2cActivityMs) < 700) {
+    // Đã kết nối với EdgeTX (I2C đang hoạt động): Xanh lá
+    r = 0; g = 40; b = 0;
+  } else if (now < 2000 && lastI2cActivityMs == 0) {
+    // Đang mở nguồn: Vàng
+    r = 45; g = 30; b = 0;
+  } else {
+    // Đang ở UF2 Bootloader (I2C tạm ngưng): Xanh dương
+    r = 0; g = 10; b = 50;
+  }
+
+  if (r != prevR || g != prevG || b != prevB) {
+    prevR = r; prevG = g; prevB = b;
+    ws2812_set_rgb(r, g, b);
+  }
+}
 
 void initChip(volatile PCA95xx &chip) {
   chip.currentReg = 0x00;
@@ -161,88 +215,72 @@ void update_max98357a_volume() {
   }
 }
 
-// Low-level Hardware I2C0 ISR
+// Low-level Hardware I2C0 ISR (Fixed slave address 0x75 to avoid multi-address rotation desync)
 static void i2c0_irq_handler() {
   i2c_hw_t *hw = i2c_get_hw(i2c0);
   uint32_t status = hw->intr_stat;
 
   if (status & I2C_IC_INTR_STAT_R_RX_FULL_BITS) {
+    lastI2cActivityMs = millis();
     uint8_t val = (uint8_t)(hw->data_cmd & 0xFF);
+    volatile PCA95xx *chip = &chip75;
 
-    if (activeSlaveAddr == I2C_ADDR_TAS2505) {
-      if (tas.writeIdx == 0) {
-        tas.reg = val;
-        tas.writeIdx = 1;
-      } else {
-        if (tas.reg == 0) {
-          tas.page = val;
-        } else if (tas.page == 1 && tas.reg == 46) {
-          tas.spk_vol = val;
-        } else if (tas.page == 1 && tas.reg == 22) {
-          tas.hp_vol = val;
-        }
-        tas.writeIdx++;
-      }
+    if (chip->writeIdx == 0) {
+      chip->currentReg = val;
+      chip->writeIdx = 1;
+      chip->readIdx = 0;
     } else {
-      volatile PCA95xx *chip = (activeSlaveAddr == I2C_ADDR_EXP1) ? &chip74 : &chip75;
-
-      if (chip->writeIdx == 0) {
-        chip->currentReg = val;
-        chip->writeIdx = 1;
-        chip->readIdx = 0;
-      } else {
-        if (chip->currentReg == REG_CONFIG_PORT0) {
-          if (chip->writeIdx == 1) chip->config = (chip->config & 0xFF00) | val;
-          else if (chip->writeIdx == 2) chip->config = (chip->config & 0x00FF) | ((uint16_t)val << 8);
-        } else if (chip->currentReg == REG_OUTPUT_PORT0) {
-          if (chip->writeIdx == 1) chip->output = (chip->output & 0xFF00) | val;
-          else if (chip->writeIdx == 2) chip->output = (chip->output & 0x00FF) | ((uint16_t)val << 8);
-        } else if (chip->currentReg == REG_POLARITY_PORT0) {
-          if (chip->writeIdx == 1) chip->polarity = (chip->polarity & 0xFF00) | val;
-          else if (chip->writeIdx == 2) chip->polarity = (chip->polarity & 0x00FF) | ((uint16_t)val << 8);
-        }
-        chip->writeIdx++;
+      if (chip->currentReg == REG_CONFIG_PORT0) {
+        if (chip->writeIdx == 1) chip->config = (chip->config & 0xFF00) | val;
+        else if (chip->writeIdx == 2) chip->config = (chip->config & 0x00FF) | ((uint16_t)val << 8);
+      } else if (chip->currentReg == REG_OUTPUT_PORT0) {
+        if (chip->writeIdx == 1) chip->output = (chip->output & 0xFF00) | val;
+        else if (chip->writeIdx == 2) chip->output = (chip->output & 0x00FF) | ((uint16_t)val << 8);
+      } else if (chip->currentReg == REG_POLARITY_PORT0) {
+        if (chip->writeIdx == 1) chip->polarity = (chip->polarity & 0xFF00) | val;
+        else if (chip->writeIdx == 2) chip->polarity = (chip->polarity & 0x00FF) | ((uint16_t)val << 8);
       }
+      chip->writeIdx++;
     }
   }
 
   if (status & I2C_IC_INTR_STAT_R_RD_REQ_BITS) {
+    lastI2cActivityMs = millis();
     hw->clr_rd_req;
 
-    if (activeSlaveAddr == I2C_ADDR_TAS2505) {
-      hw->data_cmd = 0x00;
-    } else {
-      volatile PCA95xx *chip = (activeSlaveAddr == I2C_ADDR_EXP1) ? &chip74 : &chip75;
-      uint16_t regVal = 0xFFFF;
+    volatile PCA95xx *chip = &chip75;
+    uint16_t regVal = 0xFFFF;
 
-      switch (chip->currentReg & ~1) {
-        case REG_INPUT_PORT0:
-          regVal = chip->input ^ chip->polarity;
-          break;
-        case REG_OUTPUT_PORT0:
-          regVal = chip->output;
-          break;
-        case REG_POLARITY_PORT0:
-          regVal = chip->polarity;
-          break;
-        case REG_CONFIG_PORT0:
-          regVal = chip->config;
-          break;
-        default:
-          regVal = 0xFFFF;
-          break;
-      }
-
-      uint8_t outByte;
-      if (chip->readIdx == 0) {
-        outByte = regVal & 0xFF;
-        chip->readIdx = 1;
-      } else {
-        outByte = (regVal >> 8) & 0xFF;
-        chip->readIdx = 0;
-      }
-      hw->data_cmd = outByte;
+    switch (chip->currentReg & ~1) {
+      case REG_INPUT_PORT0:
+        regVal = chip75.input ^ chip75.polarity;
+        break;
+      case REG_FS_INPUT_PORT0:
+        regVal = chip74.input;
+        break;
+      case REG_OUTPUT_PORT0:
+        regVal = chip->output;
+        break;
+      case REG_POLARITY_PORT0:
+        regVal = chip->polarity;
+        break;
+      case REG_CONFIG_PORT0:
+        regVal = chip->config;
+        break;
+      default:
+        regVal = 0xFFFF;
+        break;
     }
+
+    uint8_t outByte;
+    if (chip->readIdx == 0) {
+      outByte = regVal & 0xFF;
+      chip->readIdx = 1;
+    } else {
+      outByte = (regVal >> 8) & 0xFF;
+      chip->readIdx = 0;
+    }
+    hw->data_cmd = outByte;
   }
 
   if (status & I2C_IC_INTR_STAT_R_STOP_DET_BITS) {
@@ -251,14 +289,6 @@ static void i2c0_irq_handler() {
     chip74.readIdx = 0;
     chip75.writeIdx = 0;
     chip75.readIdx = 0;
-    tas.writeIdx = 0;
-
-    slaveAddrIndex = (slaveAddrIndex + 1) % NUM_SLAVE_ADDRS;
-    activeSlaveAddr = SLAVE_ADDR_LIST[slaveAddrIndex];
-
-    hw->enable = 0;
-    hw->sar = activeSlaveAddr;
-    hw->enable = 1;
   }
 }
 
@@ -411,8 +441,24 @@ void send_virtual_key(uint32_t key_mask, const char* key_name, uint32_t hold_ms 
 // Core 1: Chạy On-board SWD Debugger & USB Serial Console
 void core1_entry() {
   swd.init();
+  bool bootBtnWasPressed = false;
+  unsigned long bootBtnPressTime = 0;
 
   while (1) {
+    bool bootBtnPressed = (digitalRead(PIN_BOOTLOADER_BTN) == LOW);
+    if (bootBtnPressed) {
+      if (!bootBtnWasPressed) {
+        bootBtnWasPressed = true;
+        bootBtnPressTime = millis();
+      } else if (bootBtnPressTime != 0 && (millis() - bootBtnPressTime >= 50)) {
+        bootBtnPressTime = 0;
+        swd.toggle_bootloader();
+      }
+    } else {
+      bootBtnWasPressed = false;
+      bootBtnPressTime = 0;
+    }
+
     if (Serial.available()) {
       char c = Serial.read();
       if (c == 'r' || c == 'R') {
@@ -542,6 +588,7 @@ void setup() {
   pinMode(MAX_SD_PIN, OUTPUT);
   digitalWrite(MAX_SD_PIN, HIGH);
   pinMode(MAX_GAIN_PIN, INPUT);
+  pinMode(PIN_BOOTLOADER_BTN, INPUT_PULLUP);
 
   setup_switches();
   init_rp2040_i2c_slave();
@@ -551,6 +598,9 @@ void setup() {
 
   pinMode(LED_BUILTIN, OUTPUT);
   digitalWrite(LED_BUILTIN, HIGH);
+  pinMode(PIN_RGB_LED, OUTPUT);
+  digitalWrite(PIN_RGB_LED, LOW);
+  ws2812_set_rgb(45, 30, 0); // Vàng: Đang mở nguồn
 
   multicore_launch_core1(core1_entry);
 }
@@ -559,5 +609,6 @@ void loop() {
   handle_power_management();
   update_switch_states();
   update_max98357a_volume();
+  update_rgb_status();
   delay(5);
 }
